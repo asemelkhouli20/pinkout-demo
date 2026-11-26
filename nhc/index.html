@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>الحديقة · نموذج ثلاثي الأبعاد</title>
+  <meta name="description" content="نموذج ثلاثي الأبعاد بالمقاس الحقيقي للحديقة بجوار مركز مبيعات NHC، مبني من مخطط MOCK UP AREA ومطابق لشكل المكان، لتخطيط الفعاليات.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/site.css?v=12">
+</head>
+<body>
+  <div class="stage" data-stage>
+    <canvas class="stage__canvas" data-canvas aria-label="نموذج ثلاثي الأبعاد للحديقة" role="img"></canvas>
+    <div class="stage__labels" data-labels></div>
+    <div class="loader" data-loader><div class="loader__bar"><span data-loader-bar></span></div><p>جارٍ تجهيز المخطط <b data-loader-pct dir="ltr">0%</b></p></div>
+  </div>
+
+  <header class="topbar">
+    <a class="brand" href="#overview" data-go="0">
+      <span class="brand__mark" aria-hidden="true"></span>
+      <span><b>الحديقة</b><small>نموذج ثلاثي الأبعاد · بمقاس المخطط ١:١</small></span>
+    </a>
+    <div class="topbar__right">
+    <div class="modes modes--scene" role="group" aria-label="ماذا تعرض">
+      <button type="button" class="is-on" data-scene-set="park">الحديقة</button>
+      <button type="button" data-scene-set="ruh">روح الفرسان</button>
+      <button type="button" data-scene-set="winter">شتاء الفرسان</button>
+    </div>
+    <div class="modes modes--dn" role="group" aria-label="نهار أو ليل">
+      <button type="button" data-daynight="day" aria-label="نهار">☀︎<span class="lbl"> نهار</span></button>
+      <button type="button" data-daynight="night" aria-label="ليل">☾<span class="lbl"> ليل</span></button>
+    </div>
+    <nav class="modes" aria-label="طريقة العرض">
+      <button type="button" class="is-on" data-mode="tour">جولة</button>
+      <button type="button" data-mode="explore">استكشاف</button>
+    </nav>
+    </div>
+  </header>
+
+  <!-- TOUR: one card per stop; scrolling flies the camera -->
+  <main class="tour" data-tour></main>
+
+  <!-- EXPLORE: free camera + tools -->
+  <aside class="tools" data-tools aria-label="أدوات النموذج">
+    <div class="tools__head">
+      <b>استكشاف</b>
+      <button type="button" class="tools__fold" data-fold aria-expanded="true" aria-label="طيّ الأدوات">▾</button>
+    </div>
+    <div class="tools__body">
+      <section>
+        <h3>انتقل إلى</h3>
+        <select data-jump aria-label="انتقل إلى مكان"></select>
+        <div class="row">
+          <button type="button" data-view="top">مسقط علوي</button>
+          <button type="button" data-view="3d">منظور ثلاثي الأبعاد</button>
+          <button type="button" data-view="eye">بمستوى النظر</button>
+        </div>
+      </section>
+      <section>
+        <h3>القياس</h3>
+        <div class="row">
+          <button type="button" data-measure aria-pressed="false">قياس مسافة</button>
+          <button type="button" data-measure-clear>مسح</button>
+        </div>
+        <p class="hint" data-measure-hint></p>
+      </section>
+      <section>
+        <h3>الشمس والظل</h3>
+        <label class="slider"><span>الوقت <b data-time-out dir="ltr">20:00</b></span><input type="range" min="6" max="22" step="0.25" value="20" data-time></label>
+        <label class="slider"><span>الشهر</span>
+          <select data-month>
+            <option value="0">يناير</option><option value="1">فبراير</option><option value="2">مارس</option><option value="3">أبريل</option>
+            <option value="4">مايو</option><option value="5">يونيو</option><option value="6">يوليو</option><option value="7">أغسطس</option>
+            <option value="8">سبتمبر</option><option value="9">أكتوبر</option><option value="10" selected>نوفمبر</option><option value="11">ديسمبر</option>
+          </select>
+        </label>
+      </section>
+      <section>
+        <h3>الطبقات</h3>
+        <div class="checks" data-layers></div>
+      </section>
+    </div>
+  </aside>
+
+  <div class="hud" data-hud>
+    <div class="minimap" data-minimap title="اضغط للانتقال إلى هناك">
+      <img src="assets/park/ground_lo.jpg" alt="" draggable="false">
+      <canvas data-minimap-canvas></canvas>
+    </div>
+    <div class="readout">
+      <span data-coord dir="ltr">E — · N —</span>
+      <span class="scalebar"><i data-scalebar></i><b data-scalebar-txt>—</b></span>
+    </div>
+  </div>
+
+  <!-- camera pad: works in the tour and in explore, mouse or touch -->
+  <div class="navpad" role="group" aria-label="التحكم بالكاميرا">
+    <button type="button" data-nav="in" aria-label="تقريب" title="تقريب">+</button>
+    <button type="button" data-nav="out" aria-label="إبعاد" title="إبعاد">−</button>
+    <button type="button" data-nav="left" aria-label="تدوير لليسار" title="تدوير">⟲</button>
+    <button type="button" data-nav="right" aria-label="تدوير لليمين" title="تدوير">⟳</button>
+    <button type="button" data-nav="tilt" aria-label="منظر علوي أو مائل" title="علوي / مائل">⤢</button>
+    <button type="button" data-nav="home" aria-label="العودة إلى المشهد" title="العودة">⌂</button>
+  </div>
+  <div class="visitors" data-visitors hidden>
+    <label><span>عدد الزوار</span><input type="range" min="0" max="1500" step="25" value="0" data-visitors-range aria-label="عدد الزوار في الفعالية"><b data-visitors-out>—</b></label>
+  </div>
+
+  <button type="button" class="compass" data-compass title="الشمال — اضغط لتوجيه العرض نحو الشمال"><span>ش</span></button>
+
+  <noscript><p class="noscript">يحتاج هذا النموذج إلى تفعيل JavaScript. <a href="assets/park/ground_lo.jpg">افتح مخطط الحديقة</a>.</p></noscript>
+
+  <script type="module" src="assets/js/main.js?v=59"></script>
+</body>
+</html>

@@ -8,34 +8,152 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/site.css?v=12">
+  <link rel="icon" type="image/png" href="assets/Logo/nhc-icon.png">
+  <link rel="apple-touch-icon" href="assets/Logo/nhc-icon.png">
+  <link rel="stylesheet" href="assets/css/site.css?v=41">
 </head>
-<body>
+<body class="guide-open">
   <div class="stage" data-stage>
     <canvas class="stage__canvas" data-canvas aria-label="نموذج ثلاثي الأبعاد للحديقة" role="img"></canvas>
+    <canvas class="stage__fade" data-fade aria-hidden="true" width="0" height="0"></canvas>
     <div class="stage__labels" data-labels></div>
-    <div class="loader" data-loader><div class="loader__bar"><span data-loader-bar></span></div><p>جارٍ تجهيز المخطط <b data-loader-pct dir="ltr">0%</b></p></div>
   </div>
 
+  <!-- full-screen welcome + loading screen: the logos, what is inside and how to move; «؟» in the top bar opens it again -->
+  <div class="loader" data-loader role="dialog" aria-modal="true" aria-labelledby="loader-title">
+    <div class="loader__map" aria-hidden="true"></div>
+    <div class="loader__screen">
+      <header class="loader__logos">
+        <div class="loader__almond">
+          <img class="logo-almond" src="assets/Logo/almond.png" alt="ألوند" width="1000" height="622">
+          <i aria-hidden="true"></i>
+          <img class="logo-lab" src="assets/Logo/almond-lab.png" alt="Almond Lab" width="1254" height="1254">
+        </div>
+        <img class="logo-nhc" src="assets/Logo/NHC.png" alt="NHC" width="1668" height="834">
+      </header>
+
+      <section class="loader__hero">
+        <h1 id="loader-title">الحديقة وفعاليات الفرسان</h1>
+        <p>نموذج ثلاثي الأبعاد لحديقة مركز مبيعات <bdi>NHC</bdi> بالمقاس الحقيقي ١:١، لتخطيط الفعاليات قبل تنفيذها.</p>
+        <ul class="loader__what">
+          <li><b>الحديقة · روح الفرسان · شتاء الفرسان</b> بدّل بينها من أعلى الشاشة</li>
+          <li><b>جولة بالدرون</b> تدخل البوابات وتطير بين الأماكن عن قرب، أو <b>استكشاف</b> بكاميرا حرة وقياس</li>
+          <li><b>نهار وعصر وليل</b> وتحكّم في عدد الزوار</li>
+        </ul>
+      </section>
+      <!-- the controls in one short row while loading (client, 2026-11-29); the full guide stays under «؟» -->
+      <ul class="loader__quick loader__quick--desk" aria-label="التحكم">
+        <li><b class="qk qk--play">▶</b><span>شغّل جولة الدرون</span></li>
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="8" width="28" height="48" rx="14"/><path d="M32 8v18M18 28h28"/><path class="hi" d="M32 9C24 9 19 15 19 23v4h13z"/></svg><span>اسحب لتحريك المكان</span></li>
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="8" width="28" height="48" rx="14"/><path d="M32 8v18M18 28h28"/><path class="hi" d="M32 9c8 0 13 6 13 14v4H32z"/></svg><span>الزر الأيمن أو إصبعان: تدوير</span></li>
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="8" width="28" height="48" rx="14"/><path d="M32 8v18M18 28h28"/><rect class="hi" x="29" y="13" width="6" height="11" rx="3"/></svg><span>العجلة أو القرص: تقريب</span></li>
+        <li><span class="keys" dir="ltr"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>المشي</span></li>
+        <li><span class="keys" dir="ltr"><kbd>Q</kbd><kbd>E</kbd></span><span>إبعاد وتقريب</span></li>
+      </ul>
+      <ul class="loader__quick loader__quick--phone" aria-label="التحكم">
+        <li><b class="qk qk--play">▶</b><span>شغّل الجولة</span></li>
+        <li><b class="qk">☝︎</b><span>إصبع: تحريك</span></li>
+        <li><b class="qk">✌︎</b><span>إصبعان: تدوير وتقريب</span></li>
+      </ul>
+
+      <section class="loader__how">
+        <div class="loader__how-head">
+          <h2>كيف تتحرك؟</h2>
+          <div class="loader__tabs" role="group" aria-label="نوع الجهاز">
+            <button type="button" data-guide="desk">كمبيوتر</button>
+            <button type="button" data-guide="phone">جوال</button>
+          </div>
+          <p class="loader__pad">أزرار الكاميرا على جانب الشاشة (وزر الكاميرا لالتقاط صورة): <b>+ −</b> تقريب · <b>⟲ ⟳</b> تدوير · <b>⤢</b> منظر علوي · <b>⌂</b> عودة</p>
+        </div>
+        <div class="ctl-stack">
+        <ul class="ctl ctl--desk" data-guide-pane="desk">
+          <li><div class="ctl__art"><div class="caps" dir="ltr"><div><kbd>−</kbd><kbd class="wide">▶ ❚❚</kbd><kbd>+</kbd></div></div></div><b>عرض الدرون</b><span>▶ يشغّل الجولة (أو مفتاح المسافة)، ❚❚ يوقفها، و− و+ للإبطاء والتسريع. المس المشهد لتأخذ التحكم.</span></li>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="8" width="28" height="48" rx="14"/><path d="M32 8v18M18 28h28"/><rect class="hi" x="29" y="13" width="6" height="11" rx="3"/></svg></div><b>عجلة الفأرة</b><span>تقرّب وتبعد. وللتنقل بين المحطات «التالي» و«السابق» أو الأسهم ← →.</span></li>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="8" width="28" height="48" rx="14"/><path d="M32 8v18M18 28h28"/><path class="hi" d="M32 9C24 9 19 15 19 23v4h13z"/><path d="M4 40h8M4 40l3-3M4 40l3 3M60 40h-8M60 40l-3-3M60 40l-3 3"/></svg></div><b>اسحب بالزر الأيسر</b><span>لتحريك المكان كأنك تمسكه بيدك، كما في الخرائط والألعاب.</span></li>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="8" width="28" height="48" rx="14"/><path d="M32 8v18M18 28h28"/><path class="hi" d="M32 9c8 0 13 6 13 14v4H32z"/><path d="M4 40h8M4 40l3-3M4 40l3 3M60 40h-8M60 40l-3-3M60 40l-3 3"/></svg></div><b>اسحب بالزر الأيمن</b><span>لتدوير المنظر حول المكان، وانقر مرتين للاقتراب من نقطة.</span></li>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="14" width="44" height="36" rx="6"/><circle class="hi" cx="26" cy="32" r="4"/><circle class="hi" cx="38" cy="32" r="4"/></svg></div><b>لوحة اللمس (تراكباد)</b><span>إصبعان: لفّ المنظر وإمالته · قرص الإصبعين: تقريب وإبعاد · نقرة وسحب: تحريك المكان.</span></li>
+          <li><div class="ctl__art"><div class="caps" dir="ltr"><div><kbd>W</kbd></div><div><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div></div></div><b>المشي</b><span>للأمام والخلف والجانبين، والأسهم تعمل أيضًا في الاستكشاف.</span></li>
+          <li><div class="ctl__art"><div class="caps" dir="ltr"><div><kbd>Q</kbd><kbd>E</kbd></div><div><kbd class="wide">Shift</kbd></div></div></div><b>اقتراب وابتعاد</b><span><bdi dir="ltr">E</bdi> للاقتراب و<bdi dir="ltr">Q</bdi> للابتعاد، ومع <bdi dir="ltr">Shift</bdi> أسرع.</span></li>
+        </ul>
+        <ul class="ctl ctl--phone" data-guide-pane="phone" hidden>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="6" width="36" height="52" rx="7"/><path d="M20 40h24"/><rect class="hi" x="20" y="45" width="10" height="7" rx="2"/><rect class="hi" x="34" y="45" width="10" height="7" rx="2"/></svg></div><b>الجولة بالدرون</b><span>▶ للتشغيل، − و+ للسرعة، والسهمان للتنقل. المس المشهد لتتحكم بنفسك.</span></li>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M27 34V16a4 4 0 0 1 8 0v14l9 2a5 5 0 0 1 4 6l-3 15H28L17 40a4 4 0 0 1 6-5z"/><path class="ln" d="M6 18h12M6 18l4-4M6 18l4 4M56 18H44M56 18l-4-4M56 18l-4 4"/></svg></div><b>إصبع واحد</b><span>يحرّك المكان.</span></li>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="hi" cx="22" cy="42" r="7"/><circle class="hi" cx="42" cy="22" r="7"/><path d="M15 49l-8 8M7 57v-9M7 57h9M49 15l8-8M57 7v9M57 7h-9"/></svg></div><b>قرّب إصبعين أو باعدهما</b><span>للتقريب والإبعاد.</span></li>
+          <li><div class="ctl__art"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="hi" cx="22" cy="32" r="6"/><circle class="hi" cx="42" cy="32" r="6"/><path d="M12 21a24 24 0 0 1 36-4M48 17l1-9M48 17l-9 0M52 43a24 24 0 0 1-36 4M16 47l-1 9M16 47l9 0"/></svg></div><b>لفّ بإصبعين</b><span>لتدوير المنظر.</span></li>
+        </ul>
+        </div>
+      </section>
+
+      <footer class="loader__foot">
+        <div class="loader__count">
+          <!-- what is loading and the yellow bar; beside them, on the same row, the percentage on the left -->
+          <div class="loader__line">
+            <span class="loader__status" data-loader-status>جارٍ تجهيز المخطط</span>
+            <div class="loader__bar"><span data-loader-bar></span></div>
+          </div>
+          <b data-loader-pct dir="ltr">0%</b>
+        </div>
+        <button type="button" class="loader__start" data-loader-start>متابعة <span aria-hidden="true">←</span></button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- inline, so the right list shows and the tabs work while the plan is still loading -->
+  <script>
+    (function () {
+      var tabs = document.querySelectorAll('[data-guide]'), panes = document.querySelectorAll('[data-guide-pane]');
+      function show(which) {
+        tabs.forEach(function (b) { var on = b.dataset.guide === which; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+        panes.forEach(function (p) { p.hidden = p.dataset.guidePane !== which; });
+      }
+      tabs.forEach(function (b) { b.addEventListener('click', function () { show(b.dataset.guide); }); });
+      show(matchMedia('(pointer: coarse)').matches ? 'phone' : 'desk');
+    })();
+
+    // the loading counter: starts at once (while the 3D code is still downloading), walks up to each stage the page
+    // reports and keeps inching toward the next one while it waits, so it never looks stuck
+    window.__boot = (function () {
+      var pct = document.querySelector('[data-loader-pct]'), bar = document.querySelector('[data-loader-bar]'), text = document.querySelector('[data-loader-status]');
+      var shown = 0, goal = 2, limit = 8, over = false;
+      function paint() { pct.textContent = Math.floor(shown) + '%'; bar.style.width = shown + '%'; }
+      var timer = setInterval(function () {
+        if (shown < goal) shown = Math.min(goal, shown + Math.max(0.5, (goal - shown) * 0.3));
+        else if (shown < limit) shown += (limit - shown) * 0.025;
+        paint();
+      }, 90);
+      return {
+        to: function (at, next, label) {
+          if (over) return;
+          goal = Math.max(goal, at); limit = Math.max(limit, next);
+          shown = Math.max(shown, goal - 2);   // heavy steps block the timer: jump close before they start
+          text.textContent = label; paint();
+        },
+        done: function (label) { over = true; clearInterval(timer); shown = 100; paint(); text.textContent = label; document.querySelector('[data-loader]').classList.add('is-ready'); }
+      };
+    })();
+  </script>
+
   <header class="topbar">
+    <div class="topbar__start">
     <a class="brand" href="#overview" data-go="0">
-      <span class="brand__mark" aria-hidden="true"></span>
+      <img class="brand__logo" src="assets/Logo/NHC.png" alt="NHC" width="1668" height="834">
       <span><b>الحديقة</b><small>نموذج ثلاثي الأبعاد · بمقاس المخطط ١:١</small></span>
     </a>
+    <div class="modes modes--help"><button type="button" data-guide-open aria-label="طريقة الاستخدام" title="طريقة الاستخدام">؟</button></div>
+    </div>
     <div class="topbar__right">
     <div class="modes modes--scene" role="group" aria-label="ماذا تعرض">
       <button type="button" class="is-on" data-scene-set="park">الحديقة</button>
       <button type="button" data-scene-set="ruh">روح الفرسان</button>
       <button type="button" data-scene-set="winter">شتاء الفرسان</button>
     </div>
-    <div class="modes modes--dn" role="group" aria-label="نهار أو ليل">
+    <div class="modes modes--dn" role="group" aria-label="نهار أو عصر أو ليل">
       <button type="button" data-daynight="day" aria-label="نهار">☀︎<span class="lbl"> نهار</span></button>
+      <button type="button" data-daynight="afternoon" aria-label="عصر">◐<span class="lbl"> عصر</span></button>
       <button type="button" data-daynight="night" aria-label="ليل">☾<span class="lbl"> ليل</span></button>
     </div>
-    <nav class="modes" aria-label="طريقة العرض">
-      <button type="button" class="is-on" data-mode="tour">جولة</button>
-      <button type="button" data-mode="explore">استكشاف</button>
-    </nav>
+    <div class="modes modes--sound"><button type="button" data-sound aria-pressed="false" title="أصوات الفعالية">🔈<span class="lbl"> الصوت</span></button></div>
+    <div class="modes modes--toggle"><button type="button" class="is-on" data-mode-toggle aria-pressed="false">استكشاف حر ▸</button></div>
     </div>
   </header>
 
@@ -78,8 +196,7 @@
         </label>
       </section>
       <section>
-        <h3>الطبقات</h3>
-        <div class="checks" data-layers></div>
+        <details class="tools__more"><summary>الطبقات</summary><div class="checks" data-layers></div></details>
       </section>
     </div>
   </aside>
@@ -103,15 +220,29 @@
     <button type="button" data-nav="right" aria-label="تدوير لليمين" title="تدوير">⟳</button>
     <button type="button" data-nav="tilt" aria-label="منظر علوي أو مائل" title="علوي / مائل">⤢</button>
     <button type="button" data-nav="home" aria-label="العودة إلى المشهد" title="العودة">⌂</button>
+    <button type="button" class="navpad__photo" data-photo aria-label="التقاط صورة" title="التقاط صورة (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.500 7H8l1.500-2h5L16 7h2.500A1.500 1.500 0 0 1 20 8.500v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500z"/><circle cx="12" cy="13" r="3.400"/></svg></button>
   </div>
   <div class="visitors" data-visitors hidden>
+    <h3>الزوار</h3>
     <label><span>عدد الزوار</span><input type="range" min="0" max="1500" step="25" value="0" data-visitors-range aria-label="عدد الزوار في الفعالية"><b data-visitors-out>—</b></label>
   </div>
 
   <button type="button" class="compass" data-compass title="الشمال — اضغط لتوجيه العرض نحو الشمال"><span>ش</span></button>
 
+  <!-- photo tool: the view without the buttons, to download or share -->
+  <dialog class="photo" data-photo-dialog aria-labelledby="photo-title">
+    <div class="photo__head"><h2 id="photo-title">صورة المكان</h2><button type="button" data-photo-close aria-label="إغلاق">✕</button></div>
+    <div class="photo__view"><img data-photo-img alt="الصورة الملتقطة"></div>
+    <div class="photo__foot">
+      <label><input type="checkbox" data-photo-logos> إضافة الشعارات</label>
+      <span data-photo-info dir="ltr"></span>
+      <button type="button" class="btn" data-photo-share hidden>مشاركة</button>
+      <button type="button" class="btn btn--primary" data-photo-save disabled>تحميل الصورة</button>
+    </div>
+  </dialog>
+
   <noscript><p class="noscript">يحتاج هذا النموذج إلى تفعيل JavaScript. <a href="assets/park/ground_lo.jpg">افتح مخطط الحديقة</a>.</p></noscript>
 
-  <script type="module" src="assets/js/main.js?v=59"></script>
+  <script type="module" src="assets/js/main.js?v=226"></script>
 </body>
 </html>

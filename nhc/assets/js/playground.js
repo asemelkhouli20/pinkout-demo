@@ -187,25 +187,8 @@ export function buildPlayground(THREE, { park, yAt, std, glow, mergeGeometries, 
   for (const x of [-40.9, -40.0]) bar('white', V(x, base, -30.2), V(x, base + 1.75, -31.4), 0.04);
   for (let k = 0; k < 9; k++) box('cream', 0.14, 0.72 + 0.12 * Math.sin(k * 1.3), 0.07, -43.2 + k * 0.2, base, -29.1 + k * 0.03, -0.15);
 
-  /* ---------- the low green picket fence around the equipment ---------- */
-  const ringPts = [0, 1, 3, 4, 5, 6].map((i) => sail[i]);
-  const cx = ringPts.reduce((s, p) => s + p[0], 0) / ringPts.length, cz = ringPts.reduce((s, p) => s + p[1], 0) / ringPts.length;
-  const fencePts = ringPts.map(([x, z]) => { const d = Math.hypot(x - cx, z - cz); return [x + (x - cx) / d * 0.7, z + (z - cz) / d * 0.7]; });
-  // the fence's line, for the walking map (its pickets are too thin to be seen from above): walkers use the gate only
-  const blockLines = (g.userData.blockLines ||= []);
-  fencePts.forEach((a, i) => {
-    const b = fencePts[(i + 1) % fencePts.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.floor(L / 0.32));
-    const gate = i === 0;   // the long side keeps an opening in its middle
-    if (!gate) blockLines.push([...a, ...b]);
-    else { const k = 1.0 / L; blockLines.push([...a, a[0] + (b[0] - a[0]) * (0.5 - k), a[1] + (b[1] - a[1]) * (0.5 - k)], [a[0] + (b[0] - a[0]) * (0.5 + k), a[1] + (b[1] - a[1]) * (0.5 + k), ...b]); }
-    for (let k = 0; k < n; k++) {
-      const t = k / n, u = (k + 1) / n;
-      if (gate && Math.abs((t + u) / 2 - 0.5) * L < 1.0) continue;
-      const P = (s, h) => { const x = a[0] + (b[0] - a[0]) * s, z = a[1] + (b[1] - a[1]) * s; return V(x, yAt(x, z) + h, z); };
-      bar('green', P(t, 0.78), P(u, 0.78), 0.035, 5);
-      bar(k % 5 === 0 ? 'pink' : 'white', P(t, 0), P(t, 0.9), 0.025, 5);
-    }
-  });
+  // no fence round the equipment: the real playground is open, edged by hedges (client, 2026-12-04, and images_of_the_place/7.png).
+  // Its towers and posts block the walking map by themselves.
   // warm lamps fixed to the canopy posts
   rim.forEach((p) => put('lamp', new THREE.SphereGeometry(0.11, 10, 8).translate(p.x, p.y - 1.7, p.z)));
 

@@ -1,3 +1,5 @@
+import { dressMaterial } from './surfaces.js?v=20';
+import { leafPhotos } from './leaf-photos.js?v=1';
 // Trees, palms and planting, modelled on the site photos (images_of_the_place/):
 //  - shade trees (Conocarpus / Ziziphus / Ficus type): pale slender trunk, a fork at about 2 m, 3-5 curving limbs,
 //    a wide umbrella crown built from leaf-cluster cards (alpha-tested leaves, normals bent to the crown shell so the
@@ -19,6 +21,28 @@ export function buildVegetation(THREE, ctx) {
   };
   const hsl = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`;
   const pick = ([a, b]) => a + rnd() * (b - a);
+  // a photographed leaf painted in a colour (grey photo × colour, its own outline); colours are binned so each leaf
+  // picture is painted a few dozen times, not once per leaf
+  const tintCache = new Map();
+  const paint = (spr, css, key) => {
+    let t = tintCache.get(key); if (t) return t;
+    t = document.createElement('canvas'); t.width = spr.width; t.height = spr.height;
+    const g = t.getContext('2d'); g.drawImage(spr, 0, 0);
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = css; g.fillRect(0, 0, t.width, t.height);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(spr, 0, 0);
+    tintCache.set(key, t); return t;
+  };
+  const sprId = new WeakMap(); let sprN = 0;
+  const idOf = (spr) => { let k = sprId.get(spr); if (k === undefined) { k = sprN++; sprId.set(spr, k); } return k; };
+  // the grey photos average 0.78: lighten the colour to match, then bin hue / saturation / lightness
+  const tinted = (spr, hh, ss, ll, lit) => {
+    const hb = Math.round(hh / 6) * 6, sb = Math.round(ss / 6) * 6, span = Math.max(1, lit[1] - lit[0]), lb = lit[0] + Math.round(((ll - lit[0]) / span) * 6) / 6 * span;
+    return paint(spr, hsl(hb, sb, Math.min(96, lb * 1.25)), `${idOf(spr)}|${hb}|${sb}|${lb.toFixed(1)}`);
+  };
+  // flower colours: lift by 1/0.78 too, or a red bed painted on the grey photo turns maroon
+  const liftHex = (css) => '#' + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(css.slice(i, i + 2), 16) * 1.28)).toString(16).padStart(2, '0')).join('');
+  const tintedHex = (spr, css) => paint(spr, liftHex(css), `${idOf(spr)}|${css}`);
+  const PHOTO_FLOWERS = () => (!coarse && leafPhotos() ? leafPhotos().glossy.flowers.concat(leafPhotos().lobed.flowers) : null);
   // a clump of leaves inside the box (x0,y0,w,h); leaves drawn dark → light, so the outer ones sit on top.
   // o.round = 0 fills the whole box (opaque core texture), otherwise an irregular clump of a few sub-clumps.
   function leaves(x, x0, y0, w, h, o) {
@@ -32,6 +56,8 @@ export function buildVegetation(THREE, ctx) {
       x.quadraticCurveTo(x0 + w * (0.5 + Math.cos(a + 0.4) * r * 0.5), y0 + h * (0.5 + Math.sin(a + 0.4) * r * 0.5), x0 + w * (0.5 + Math.cos(a) * r), y0 + h * (0.5 + Math.sin(a) * r));
       x.stroke();
     }
+    // desktop: photographed leaves (leaf-photos.js), each painted in this plant's colour, in place of drawn ellipses
+    const PH = !coarse && o.photo && leafPhotos() ? leafPhotos()[o.photo] : null;
     for (let i = 0; i < n; i++) {
       let u, v;
       if (o.round) {
@@ -42,9 +68,14 @@ export function buildVegetation(THREE, ctx) {
       const k = i / n, L = w * pick(o.len), W = L * pick(o.wid);
       const hh = pick(o.hue), ss = pick(o.sat), ll = o.lit[0] + (o.lit[1] - o.lit[0]) * (0.25 * rnd() + 0.75 * k);
       x.save(); x.translate(x0 + u * w, y0 + v * h); x.rotate(rnd() * 6.283);
-      x.fillStyle = hsl(hh, ss, ll);
-      x.beginPath(); x.ellipse(0, 0, W / 2, L / 2, 0, 0, 6.283); x.fill();
-      if (L > 7) { x.strokeStyle = hsl(hh, ss, Math.min(95, ll + 10), 0.55); x.lineWidth = Math.max(0.8, W * 0.1); x.beginPath(); x.moveTo(0, -L * 0.45); x.lineTo(0, L * 0.45); x.stroke(); }
+      if (PH && PH.leaves.length) {
+        const spr = PH.leaves[Math.floor(rnd() * PH.leaves.length)], t = tinted(spr, hh, ss, ll, o.lit), k = (L * 1.3) / Math.max(spr.width, spr.height);
+        x.drawImage(t, -spr.width * k / 2, -spr.height * k / 2, spr.width * k, spr.height * k);
+      } else {
+        x.fillStyle = hsl(hh, ss, ll);
+        x.beginPath(); x.ellipse(0, 0, W / 2, L / 2, 0, 0, 6.283); x.fill();
+        if (L > 7) { x.strokeStyle = hsl(hh, ss, Math.min(95, ll + 10), 0.55); x.lineWidth = Math.max(0.8, W * 0.1); x.beginPath(); x.moveTo(0, -L * 0.45); x.lineTo(0, L * 0.45); x.stroke(); }
+      }
       x.restore();
     }
     if (o.flowers) for (let i = 0; i < o.flowers.n; i++) {
@@ -53,8 +84,14 @@ export function buildVegetation(THREE, ctx) {
       if (u < 0.02 || u > 0.98 || v < 0.02 || v > 0.98) continue;
       const c = o.flowers.cols[Math.floor(rnd() * o.flowers.cols.length)], R = w * pick(o.flowers.size);
       x.save(); x.translate(x0 + u * w, y0 + v * h); x.rotate(rnd() * 6.283);
-      for (let p = 0; p < 5; p++) { x.rotate(1.2566); x.fillStyle = c; x.beginPath(); x.ellipse(R * 0.55, 0, R * 0.55, R * 0.36, 0, 0, 6.283); x.fill(); }
-      x.fillStyle = o.flowers.eye; x.beginPath(); x.arc(0, 0, R * 0.25, 0, 6.283); x.fill();
+      const FL = PH && PH.flowers.length ? PH.flowers : PHOTO_FLOWERS();
+      if (FL && FL.length) {
+        const spr = FL[Math.floor(rnd() * FL.length)], t = tintedHex(spr, c), k = (R * 2.2) / Math.max(spr.width, spr.height);
+        x.drawImage(t, -spr.width * k / 2, -spr.height * k / 2, spr.width * k, spr.height * k);
+      } else {
+        for (let p = 0; p < 5; p++) { x.rotate(1.2566); x.fillStyle = c; x.beginPath(); x.ellipse(R * 0.55, 0, R * 0.55, R * 0.36, 0, 0, 6.283); x.fill(); }
+        x.fillStyle = o.flowers.eye; x.beginPath(); x.arc(0, 0, R * 0.25, 0, 6.283); x.fill();
+      }
       x.restore();
     }
     x.restore();
@@ -62,9 +99,9 @@ export function buildVegetation(THREE, ctx) {
   const S = coarse ? 256 : 512, LS = S / 512;   // texture size; leaf sizes are relative, counts scale with area
   const treeTex = [
     // broad: dense dark green (Ficus / Conocarpus)
-    tex(S, S, (x) => leaves(x, 0, 0, S, S, { count: 3400, len: [0.026, 0.042], wid: [0.45, 0.6], hue: [88, 108], sat: [26, 40], lit: [13, 34], twigs: 10, twig: '#5d5243', round: 1, subs: 7 })),
+    tex(S, S, (x) => leaves(x, 0, 0, S, S, { photo: 'broad', count: 3400, len: [0.026, 0.042], wid: [0.45, 0.6], hue: [88, 108], sat: [26, 40], lit: [13, 34], twigs: 10, twig: '#5d5243', round: 1, subs: 7 })),
     // fine: small olive leaflets, more open (Ziziphus / Prosopis)
-    tex(S, S, (x) => leaves(x, 0, 0, S, S, { count: 4200, len: [0.016, 0.028], wid: [0.4, 0.55], hue: [70, 90], sat: [24, 38], lit: [17, 40], twigs: 16, twig: '#6a5c48', round: 1, subs: 9 })),
+    tex(S, S, (x) => leaves(x, 0, 0, S, S, { photo: 'narrow', count: 4200, len: [0.016, 0.028], wid: [0.4, 0.55], hue: [70, 90], sat: [24, 38], lit: [17, 40], twigs: 16, twig: '#6a5c48', round: 1, subs: 9 })),
   ];
   // shrub atlas (neutral, tinted per plant): left = opaque leafy core, right = fringe clump
   const shrubAtlas = (o) => tex(S * 2, S, (x) => {
@@ -72,12 +109,12 @@ export function buildVegetation(THREE, ctx) {
     leaves(x, 0, 0, S, S, { ...o, count: Math.round(o.count * 1.6), round: 0 });
     leaves(x, S, 0, S, S, { ...o, round: 1 });
   });
-  const greyShrub = shrubAtlas({ bg: '#4a4a4a', count: 5200, len: [0.022, 0.036], wid: [0.4, 0.55], hue: [90, 100], sat: [4, 10], lit: [34, 84], subs: 8 });
+  const greyShrub = shrubAtlas({ photo: 'broad', bg: '#4a4a4a', count: 5200, len: [0.022, 0.036], wid: [0.4, 0.55], hue: [90, 100], sat: [4, 10], lit: [34, 84], subs: 8 });
   const LOWTEX = {
-    5: shrubAtlas({ bg: '#2c4a22', count: 4200, len: [0.03, 0.05], wid: [0.35, 0.5], hue: [95, 112], sat: [36, 50], lit: [20, 42], subs: 8 }),
-    6: shrubAtlas({ bg: '#2c4a22', count: 3000, len: [0.03, 0.05], wid: [0.45, 0.6], hue: [95, 112], sat: [36, 50], lit: [18, 38], subs: 8, flowers: { n: 520, cols: ['#c41d33', '#d8293f', '#a8152a'], eye: '#f2d24a', size: [0.03, 0.045] } }),
-    7: shrubAtlas({ bg: '#2c4a22', count: 3000, len: [0.03, 0.05], wid: [0.45, 0.6], hue: [95, 112], sat: [36, 50], lit: [18, 38], subs: 8, flowers: { n: 520, cols: ['#f4f0f2', '#efe8ec', '#e98fb0', '#f2b5cb'], eye: '#e8c84a', size: [0.03, 0.045] } }),
-    8: shrubAtlas({ bg: '#2c4a22', count: 3000, len: [0.03, 0.05], wid: [0.45, 0.6], hue: [95, 112], sat: [36, 50], lit: [18, 38], subs: 8, flowers: { n: 520, cols: ['#f0c419', '#e8b10e', '#f5d34d'], eye: '#b9620d', size: [0.03, 0.045] } }),
+    5: shrubAtlas({ photo: 'glossy', bg: '#263f1e', count: 4600, len: [0.026, 0.044], wid: [0.35, 0.5], hue: [92, 110], sat: [28, 42], lit: [15, 36], subs: 8 }),
+    6: shrubAtlas({ photo: 'glossy', bg: '#2c4a22', count: 3000, len: [0.03, 0.05], wid: [0.45, 0.6], hue: [95, 112], sat: [36, 50], lit: [18, 38], subs: 8, flowers: { n: 330, cols: ['#c41d33', '#d8293f', '#a8152a'], eye: '#f2d24a', size: [0.022, 0.034] } }),
+    7: shrubAtlas({ photo: 'glossy', bg: '#2c4a22', count: 3000, len: [0.03, 0.05], wid: [0.45, 0.6], hue: [95, 112], sat: [36, 50], lit: [18, 38], subs: 8, flowers: { n: 330, cols: ['#f4f0f2', '#efe8ec', '#e98fb0', '#f2b5cb'], eye: '#e8c84a', size: [0.022, 0.034] } }),
+    8: shrubAtlas({ photo: 'lobed', bg: '#2c4a22', count: 3000, len: [0.03, 0.05], wid: [0.45, 0.6], hue: [95, 112], sat: [36, 50], lit: [18, 38], subs: 8, flowers: { n: 330, cols: ['#f0c419', '#e8b10e', '#f5d34d'], eye: '#b9620d', size: [0.022, 0.034] } }),
   };
   // Washingtonia fan leaf (base at the bottom centre) and a dry one for the skirt
   const fan = (green) => tex(S, S, (x) => {
@@ -288,6 +325,7 @@ export function buildVegetation(THREE, ctx) {
   if (palms.length) {
     const pv = Array.from({ length: Math.min(3, palms.length) }, makePalm);
     const trunkM = new THREE.MeshStandardMaterial({ map: palmBark, roughness: 0.95, vertexColors: true });
+    if (!coarse) dressMaterial(THREE, trunkM, 'palmbark', '#7d6c58', { repeat: [1, 0.8], normal: 1.4, weather: 0.6 });   // the real ringed trunk
     const crownM = sway(leafMat(fanGreen), 0.012, 8), skirtM = leafMat(fanDry, { roughness: 0.95 });
     pv.forEach((v, k) => {
       const mine = palms.filter((_, i) => i % pv.length === k);
@@ -300,29 +338,35 @@ export function buildVegetation(THREE, ctx) {
   }
 
   /* ---------- planting: leafy mounds (opaque core + fringe cards), unit radius / height, scaled per plant ---------- */
-  function mound(cards, tilt) {
-    const g = new Geo(), seg = coarse ? 7 : 9, rows = coarse ? 2 : 3;
-    const bump = (dx, dy, dz) => 1 + 0.07 * Math.sin(dx * 7.1 + dz * 3.3) * Math.cos(dz * 6.3 - dy * 4.1) + 0.05 * Math.sin(dy * 9.7 + dx * 5.1);
-    const nrmOf = (x, y, z) => new V3(x, y * 1.6, z).normalize();
-    const ao = (x, y) => THREE.MathUtils.clamp(0.5 + 0.55 * y, 0.5, 1.05);
-    const b0 = 0;
+  function mound(cards, tilt, flat = 0) {
+    // core: a shrunken dome, dark inside, textured by a top-down projection (no wrap seams, no pole streaks);
+    // shell: many leaf-clump cards over it at random tilts, so the outline and the top read as separate sprigs
+    const g = new Geo(), seg = coarse ? 7 : 10, rows = coarse ? 2 : 4;
+    const bump = (dx, dy, dz) => 1 + 0.08 * Math.sin(dx * 7.1 + dz * 3.3) * Math.cos(dz * 6.3 - dy * 4.1) + 0.06 * Math.sin(dy * 9.7 + dx * 5.1);
+    const nrmOf = (x, y, z) => new V3(x, y * 1.6 + 0.15, z).normalize();
+    const ao = (x, y) => THREE.MathUtils.clamp(0.42 + 0.62 * y, 0.42, 1.06);
     for (let r = 0; r <= rows; r++) {
       const el = (r / rows) * Math.PI / 2;
       for (let s = 0; s <= seg; s++) {
-        const az = (s / seg) * Math.PI * 2, dx = Math.cos(el) * Math.cos(az), dy = Math.sin(el), dz = Math.cos(el) * Math.sin(az), k = 0.92 * bump(dx, dy, dz);
+        const az = (s / seg) * Math.PI * 2, dx = Math.cos(el) * Math.cos(az), dy = Math.sin(el), dz = Math.cos(el) * Math.sin(az), k = 0.8 * bump(dx, dy, dz);
         const x = dx * k, y = Math.max(-0.05, dy * k - 0.04), z = dz * k, nn = nrmOf(dx, dy, dz);
-        g.p.push(x, y, z); g.n.push(nn.x, nn.y, nn.z); g.uv.push((1 - Math.abs(((s / seg) * 6) % 2 - 1)) * 0.49, 0.05 + (r / rows) * 0.9); const a = ao(x, y); g.c.push(a, a, a);
+        g.p.push(x, y, z); g.n.push(nn.x, nn.y, nn.z); const q = 1 / (1 + dy); g.uv.push(0.25 + dx * q * 0.23, 0.5 + dz * q * 0.46);   // stereographic: no stretch at the sides
+        const a = ao(x, y) * 0.85; g.c.push(a, a, a);
       }
     }
-    for (let r = 0; r < rows; r++) for (let s = 0; s < seg; s++) { const a = b0 + r * (seg + 1) + s, b = a + seg + 1; g.i.push(a, b, a + 1, a + 1, b, b + 1); }
-    // fringe: cards just proud of the surface, tilted, so the outline reads as foliage, not a smooth dome
+    for (let r = 0; r < rows; r++) for (let s = 0; s < seg; s++) { const a = r * (seg + 1) + s, b = a + seg + 1; g.i.push(a, b, a + 1, a + 1, b, b + 1); }
     for (let k = 0; k < cards; k++) {
-      const az = rnd() * 6.283, el = 0.12 + rnd() * 1.2, dir = new V3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
-      const P = dir.clone().multiplyScalar(0.9);
+      // more sprigs on top for the flat beds (seen from above), spread evenly for the shrubs
+      const az = (k / cards) * 6.283 * 2.618 + rnd() * 0.9, u = (k + rnd()) / cards;
+      const el = flat ? 0.25 + Math.sqrt(u) * 1.25 : -0.12 + u * 1.5;   // shrubs: down to the ground, so the base is full, not a cap on a stalk
+      const dir = new V3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+      const P = dir.clone().multiplyScalar(0.8 + rnd() * 0.14); if (!flat && P.y < 0.18) P.y = 0.18 + rnd() * 0.08;
       const t1 = new V3(-Math.sin(az), 0, Math.cos(az)), t2 = new V3().crossVectors(dir, t1).normalize();
-      const tw = new V3().addScaledVector(t2, Math.cos(tilt)).addScaledVector(dir, Math.sin(tilt)).normalize();
-      const s = 0.42 + rnd() * 0.18;
-      g.card(P, t1.multiplyScalar(s), tw.multiplyScalar(s), nrmOf, ao, [0.51, 0.01, 0.99, 0.99], false);   // on a dome: always seen from outside
+      const tl = tilt + (rnd() - 0.5) * 0.7, sp = (rnd() - 0.5) * 0.9;
+      const tw = new V3().addScaledVector(t2, Math.cos(tl)).addScaledVector(dir, Math.sin(tl)).normalize();
+      const tu = t1.clone().applyAxisAngle(dir, sp), tv = tw.clone().applyAxisAngle(dir, sp);
+      const s = 0.34 + rnd() * 0.2;
+      g.card(P, tu.multiplyScalar(s), tv.multiplyScalar(s), nrmOf, ao, [0.51, 0.01, 0.99, 0.99], false);
     }
     return g.build();
   }
@@ -332,7 +376,7 @@ export function buildVegetation(THREE, ctx) {
   const SHRUB = [['#4a7a34', 0.55], ['#6a8a3a', 0.58], ['#8ea640', 0.58], ['#a4b08e', 0.52], ['#3f7030', 0.58]];
   const shrubMat = sway(leafMat(greyShrub, { roughness: 0.85 }), 0.05, 0.2);
   const tall = park.shrubs.filter((p) => p[2] < 5), low = park.shrubs.filter((p) => p[2] >= 5);
-  const tallGeo = mound(coarse ? 5 : 8, 0.5);
+  const tallGeo = mound(coarse ? 9 : 24, 0.45);
   // instanced in 50 m chunks: chunks outside the view are not drawn at all
   function chunked(geo, mat, list, place, parent) {
     const cells = new Map();
@@ -349,13 +393,13 @@ export function buildVegetation(THREE, ctx) {
     tmp.position.set(x, yAt(x, z), z); tmp.rotation.set(0, rnd() * 6.3, 0); tmp.scale.set(s, 0.55 + rnd() * 0.2, s * (0.85 + rnd() * 0.3));
     im.setColorAt(i, col.set(SHRUB[k][0]).multiplyScalar(1.45 + (rnd() - 0.5) * 0.15));
   }, gShrubs);
-  const lowGeo = mound(coarse ? 4 : 6, 0.9);
+  const lowGeo = mound(coarse ? 7 : 18, 0.25, 1);
   for (const k of [5, 6, 7, 8]) {
     const mine = low.filter((p) => p[2] === k);
     if (!mine.length) continue;
     chunked(lowGeo, sway(leafMat(LOWTEX[k], { roughness: 0.9 }), 0.06, 0.05), mine, ([x, z], im, i) => {
-      const s = 0.36 + rnd() * 0.14;
-      tmp.position.set(x, yAt(x, z), z); tmp.rotation.set(0, rnd() * 6.3, 0); tmp.scale.set(s, 0.24 + rnd() * 0.1, s);
+      const s = 0.42 + rnd() * 0.14;
+      tmp.position.set(x, yAt(x, z), z); tmp.rotation.set(0, rnd() * 6.3, 0); tmp.scale.set(s, 0.2 + rnd() * 0.08, s * (0.85 + rnd() * 0.3));
       im.setColorAt(i, col.setRGB(1, 1, 1).multiplyScalar(0.92 + rnd() * 0.16));
     }, gShrubs);
   }

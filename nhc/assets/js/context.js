@@ -4,6 +4,7 @@
 // out, expect 5-15 m. Where a road leaves the plan, its line continues the plan's own road (the highway's central
 // reservation is the plan's, extended). Only the roads, the two car parks and the one villa district that is really
 // there are shown; nothing else is invented. All of it lies a few cm under the plan, so the plan always wins.
+import { fadeThin } from './paint-lines.js?v=3';
 import { JUNCTIONS, HIGHWAY, HW_OFFSET, hwWidth, RING, RING_OFFSET, ROUNDABOUT, NORTH_W, NORTH_E, WEST_NORTH, STREETS, PARKING, LINKS, SLIP_MERGE, APRONS, MOSQUE_LOT, smooth as smoothLine, bays } from './roads.js?v=17';
 
 export function buildSurroundings(THREE, ctx) {
@@ -63,6 +64,8 @@ export function buildSurroundings(THREE, ctx) {
     return m;
   };
   Object.values(MAT).forEach(([m]) => outsidePlan(m));
+  // the painted lines fade once thinner than a pixel, so they never flash as the camera moves (paint-lines.js)
+  for (const k of ['mark', 'markTop', 'lotMark', 'mergeMark']) fadeThin(MAT[k][0], 0.13);
 
   /* ---------- ribbons along a smoothed line ---------- */
   const smooth = (pts, step = 4) => smoothLine(THREE, pts, step);
@@ -92,15 +95,15 @@ export function buildSurroundings(THREE, ctx) {
   const nearRound = (r) => (x, z) => Math.hypot(x - ROUNDABOUT.x, z - ROUNDABOUT.z) < r;
   // one carriageway: shoulder, kerb, asphalt, edge lines and dashed lane lines. width may depend on x
   const carriageway = (line, centre, width, lanes, opt = {}) => {
-    const W = typeof width === 'function' ? width : () => width;
-    const edge = (s, extra = 0) => (x) => centre + s * (W(x) / 2 + extra);
+    const W = typeof width === 'function' ? width : () => width, C = typeof centre === 'function' ? centre : () => centre;
+    const edge = (s, extra = 0) => (x) => C(x) + s * (W(x) / 2 + extra);
     ribbon('shoulder', line, edge(-1, 2), edge(1, 2), opt);
     ribbon('road', line, edge(-1), edge(1), opt);
     for (const s of [-1, 1]) {
       ribbon('kerb', line, edge(s, s > 0 ? 0 : 0.35), edge(s, s > 0 ? 0.35 : 0), opt);
       ribbon('mark', line, edge(s, -0.55), edge(s, -0.37), opt);
     }
-    for (let k = 1; k < lanes; k++) { const d = (x) => centre - W(x) / 2 + 0.45 + k * (W(x) - 0.9) / lanes; ribbon('mark', line, (x) => d(x) - 0.08, (x) => d(x) + 0.08, { ...opt, dash: [3, 5] }); }
+    for (let k = 1; k < lanes; k++) { const d = (x) => C(x) - W(x) / 2 + 0.45 + k * (W(x) - 0.9) / lanes; ribbon('mark', line, (x) => d(x) - 0.08, (x) => d(x) + 0.08, { ...opt, dash: [3, 5] }); }
   };
   const lampRow = (line, offset, every, skip) => {
     let next = 10;
@@ -109,7 +112,12 @@ export function buildSurroundings(THREE, ctx) {
 
   // the highway: a planted reservation and verges as in the plan, and the storm channel along its south-east side
   const hw = smooth(HIGHWAY), around = nearRound(ROUNDABOUT.outer - 1.5), opt = { skip: around };
-  for (const s of [-1, 1]) carriageway(hw, s * HW_OFFSET, hwWidth, 3, opt);
+  // where the highway leaves the plan's north-eastern edge (x 175) the plan's near carriageway lies 0.7 m further
+  // north-west and is 1.3 m wider than the satellite line (measured on the plan picture): ease into the plan over
+  // 40 m, so the road runs on at the edge with no jog and no strip of shoulder cutting across it (client, 4 Dec)
+  const ease = (x) => { const u = Math.min(1, Math.max(0, x >= 175 ? 1 - (x - 175) / 40 : (x - 150) / 25)); return u * u * (3 - 2 * u); };
+  for (const p of hw) { const k = ease(p.x) * 0.7; p.x += p.nx * k; p.z += p.nz * k; }
+  for (const s of [-1, 1]) carriageway(hw, s > 0 ? (x) => HW_OFFSET + 0.65 * ease(x) : -HW_OFFSET, s > 0 ? (x) => hwWidth(x) + 1.3 * ease(x) : hwWidth, 3, opt);
   const inner = (s) => (x) => s * (HW_OFFSET - hwWidth(x) / 2 - 0.35);
   ribbon('green', hw, inner(-1), inner(1), opt);
   // which side of the line is the south-east one
@@ -290,7 +298,7 @@ export function buildSurroundings(THREE, ctx) {
   [lim, him].forEach((m) => { m.boundingSphere = null; m.computeBoundingSphere(); g.add(m); });
   // at night every lamp lays a pool of light on the road, so the roads read clearly
   const spots = [...lamps.map(([x, z]) => [x, z, 17]), ...cars.filter((_, i) => i % 9 === 0).map(([x, z]) => [x, z, 12])];
-  const poolMat = new THREE.MeshBasicMaterial({ map: glowDisc(), color: '#ffdcaa', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -9, polygonOffsetUnits: -9 });
+  const poolMat = new THREE.MeshBasicMaterial({ map: glowDisc(), color: '#ffdcaa', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -9, polygonOffsetUnits: -9 });
   const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), poolMat, spots.length);
   spots.forEach(([x, z, r], i) => { o.position.set(x, y0 + 0.045, z); o.rotation.set(0, 0, 0); o.scale.set(r, 1, r); o.updateMatrix(); pools.setMatrixAt(i, o.matrix); });
   outsidePlan(poolMat);

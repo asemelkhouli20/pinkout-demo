@@ -16,7 +16,7 @@ const MIX = {   // per place: how much of each sound
   baloot: { babble: 0.9, crowd: 0.5, clink: 0.4 }, jackaroo: { babble: 0.9, crowd: 0.5, clink: 0.4 },
   stage: { applause: 1, crowd: 0.9, cheer: 0.6, babble: 0.3 }, camp: { fire: 1, babble: 0.5, clink: 0.5 },
   tents: { babble: 0.6, crowd: 0.4, kids: 0.3, fire: 0.3 }, team: { crowd: 0.7, babble: 0.7 },
-  marathon: { steps: 1, cheer: 1, crowd: 0.7, applause: 0.4 }, plan: { crowd: 0.5, babble: 0.3, traffic: 0.2 },
+  plan: { crowd: 0.5, babble: 0.3, traffic: 0.2 },
 };
 
 export function createSoundscape(api, button) {
@@ -117,7 +117,7 @@ export function createSoundscape(api, button) {
       const key = stop?.zone || (stop?.id || '').replace(/^(ruh|winter)-/, '');
       const CUE = { stage: [['applause', 3], ['cheer', 1]], football: [['whistle', 1], ['ball', 3], ['cheer', 1]], padel: [['pock', 5], ['applause', 1]], kids: [['kids', 4]],
         games: [['ball', 2], ['kids', 2]], fitness: [['pock', 3], ['kids', 2]], market: [['clink', 4]], foodtrucks: [['clink', 3]], camp: [['fire', 8], ['clink', 2]],
-        marathon: [['cheer', 2], ['steps', 4], ['applause', 1]], entrance: [['applause', 1]], vip: [['applause', 1]], baloot: [['clink', 2]], jackaroo: [['clink', 2]] }[key] || [];
+        entrance: [['applause', 1]], vip: [['applause', 1]], baloot: [['clink', 2]], jackaroo: [['clink', 2]] }[key] || [];
       const now = ctx.currentTime;
       for (const [name, n] of CUE) for (let k = 0; k < n; k++) shots[name]?.(now + 0.15 + k * 0.45 + Math.random() * 0.2);
     },

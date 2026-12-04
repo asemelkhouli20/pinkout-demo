@@ -5,7 +5,7 @@
 //   Places to be, one person each: queues at the booths and the food trucks, watching at the courts, the tournament
 //   barriers and the kids' fence, photos by the arches, groups of two or three chatting on wide paving.
 
-import { carveWalk } from './walkmap.js?v=4';
+import { carveWalk } from './walkmap.js?v=26';
 
 const BODY = 0.46;      // two people never stand or pass closer than this, centre to centre
 const SALE = 6.6;       // seconds of one exchange across a counter: the seller greets, the visitor asks, it is handed over
@@ -13,6 +13,9 @@ const SALE = 6.6;       // seconds of one exchange across a counter: the seller 
 export function startWalkers(api, built, ev, walk) {
   const { crowd, actors, staffCrowd, staff = [], fx } = built;
   const pose = crowd.userData.pose, rnd = Math.random;
+  // the real people (desktop) walk by themselves at the pace they go and have more to do; the drawn ones (phones) as before
+  const REAL = !!crowd.userData.real && !!crowd.userData.has?.('wave');
+  const hash01 = (a, b) => { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return n - Math.floor(n); };
   const { grid, solid } = carveWalk(api, walk, ev, built.group, fx.keepOut || []);
   const W = walk.w, H = walk.h, PXM = walk.px, N = W * H;
   const cell = (x, z) => [Math.floor((x - walk.x0) * PXM), Math.floor((z - walk.z0) * PXM)];
@@ -214,13 +217,29 @@ export function startWalkers(api, built, ev, walk) {
     let px = x, pz = z;
     if (ci >= 0 && cj >= 0 && ci < W && cj < H && solid[cj * W + ci]) { const c = snap(x, z, 5); if (c) [px, pz] = centre(...c); }
     const s = { i, x: px, z: pz, r, heading: r, who, with: null, t: 0, cool: rnd() * 6, wave: 0, key: null, still: true, posed: false };
+    if (REAL) Object.assign(s, { staff: true, state: 'post', post: [px, pz], lookTo: r, timer: 4 + rnd() * 20, path: null, seg: 0, v: 0, speed: 0.7, ghost: 0,
+      mark: [px, pz], markAt: 0, stuck: 0, kid: false, step: staffCrowd.userData.step(i), phase: 0, pose: staffCrowd.userData.pose, beat: [], leg: 0 });
     enter(s); return s;
   });
+  // each organizer's round (client: «paths for the organizers»): from the post to two or three places 5–11 m away on
+  // open paving and back, a walk there being at most half as long again as the straight line (never round the houses)
+  if (REAL) for (const s of team) {
+    const from = snap(s.x, s.z, 4);
+    for (let k = 0; k < 14 && s.beat.length < 3 && from; k++) {
+      const a = rnd() * Math.PI * 2, d = 5 + rnd() * 6, to = snap(s.x + Math.sin(a) * d, s.z + Math.cos(a) * d, 2);
+      if (!to) continue;
+      const [tx, tz] = centre(...to), path = route(from, to);
+      if (!path || s.beat.some(([bx, bz]) => Math.hypot(bx - tx, bz - tz) < 3)) continue;
+      let len = 0; for (let n = 1; n < path.length; n++) len += Math.hypot(path[n][0] - path[n - 1][0], path[n][1] - path[n - 1][1]);
+      if (len < Math.hypot(tx - s.x, tz - s.z) * 1.5) s.beat.push([tx, tz]);
+    }
+  }
 
   const speedOf = (a) => (a.kid ? 1.35 + rnd() * 0.5 : 0.9 + rnd() * 0.35);
   const sit = (a, spot, seconds) => { a.spot = spot; if (spot) spot.owner = a; a.state = 'stay'; a.path = null; a.v = 0; a.timer = seconds; };
   const duration = (spot) => !spot ? 1 + rnd() * 3 : spot.kind === 'queue' ? 9 + rnd() * 10 : spot.kind === 'chat' ? 35 + rnd() * 75 : spot.kind === 'watch' ? 30 + rnd() * 70 : spot.kind === 'pose' ? 14 + rnd() * 8 : 11 + rnd() * 6;
   function arrive(a) {
+    if (a.staff) { a.state = 'post'; a.path = null; a.v = 0; a.stuck = 0; a.still = true; a.timer = 10 + rnd() * 16; a.face = a.lookTo ?? a.heading; return; }
     a.state = 'stay'; a.path = null; a.v = 0; a.stuck = 0;
     a.timer = duration(a.spot);
     a.face = a.spot ? a.spot.face : a.heading + (rnd() - 0.5) * 1.6;
@@ -356,10 +375,11 @@ export function startWalkers(api, built, ev, walk) {
     const walked = Math.hypot(nx - a.x, nz - a.z);
     a.x = nx; a.z = nz; moved(a);
     const effort = Math.max(0.45, Math.min(1, a.v / (a.kid ? 1.3 : 0.95)));
-    if (walked > 0.002 * Math.min(1, dt * 60)) {
+    if (REAL) (a.pose || pose)(a.i, a.x, 0, a.z, a.heading, 0, 0, 'go');   // steps from the ground covered, gait from the pace
+    else if (walked > 0.002 * Math.min(1, dt * 60)) {
       a.phase += walked / (a.step * effort) * Math.PI;     // one step for each step's length: the planted foot does not slide
-      pose(a.i, a.x, 0, a.z, a.heading, a.phase, effort);
-    } else pose(a.i, a.x, 0, a.z, a.heading);
+      (a.pose || pose)(a.i, a.x, 0, a.z, a.heading, a.phase, effort);
+    } else (a.pose || pose)(a.i, a.x, 0, a.z, a.heading);
     // not getting anywhere: first squeeze past, then give up and go somewhere else
     if (clock - a.markAt > 2.2) {
       if (Math.hypot(a.x - a.mark[0], a.z - a.mark[1]) < 0.4) {
@@ -385,25 +405,44 @@ export function startWalkers(api, built, ev, walk) {
     }
     a.timer -= dt;
     if (a.timer <= 0) { if (planned > 0) { planned--; depart(a); } return; }
-    let face = a.face ?? a.heading, mode = 'talk', amount = 0;
+    let face = a.face ?? a.heading, mode = REAL ? 'still' : 'talk', amount = 0;
     if (spot?.kind === 'chat') {
       const there = spot.group.seats.filter((s) => s.owner && s.owner.state === 'stay');
-      if (there.length > 1) amount = there[Math.floor((clock + spot.group.x) / 3.4) % there.length] === spot ? 0.75 * pulse(clock + spot.group.x, 3.4, 0.15, 3.2) : 0;
-      else face += Math.sin(t * 0.35) * 0.8;      // waiting for a friend, looking about
+      mode = 'talk';
+      if (there.length > 1) {
+        const turn = Math.floor((clock + spot.group.x) / 3.4), speaking = there[turn % there.length] === spot;
+        amount = speaking ? 0.75 * pulse(clock + spot.group.x, 3.4, 0.15, 3.2) : 0;
+        if (REAL) {
+          const h = hash01(turn, a.i), k = (clock + spot.group.x) % 3.4;
+          if (speaking && hash01(spot.group.x, 1) < 0.35) mode = 'excited';                       // the lively talker of the group
+          else if (!speaking && h < 0.3 && k > 0.6 && k < 2.6) { mode = 'nod'; amount = 0.9 * pulse(k, 99, 0.6, 2.6); }      // «yes, yes»
+          else if (!speaking && h > 0.9 && k > 0.8) { mode = 'laugh'; amount = 0.85 * pulse(k, 99, 0.8, 3.3); }
+        }
+      } else { face += Math.sin(t * 0.35) * 0.8; if (REAL) mode = 'look'; }      // waiting for a friend, looking about
     } else if (spot?.kind === 'watch') {
       face += Math.sin(t * 0.45) * 0.28;
       amount = pulse(t, 13, 9, 11.4); if (amount > 0) mode = 'clap';
+      if (REAL && amount > 0 && hash01(Math.floor(t / 13), a.i) < 0.18) mode = 'cheer2';     // a great shot
     } else if (spot?.kind === 'queue') {
-      if (spot.k === 0 && spot.line.seller) {
+      if (spot.k === 0 && spot.line.seller && REAL) {
+        // one whole exchange with the seller (serve() keeps the time of it): greeted, orders, waits, takes it, goes
+        const s = spot.line.seller, k = s.buyer === a ? clock - s.saleAt : 0;
+        face = toward(a.x, a.z, s.x, s.z);
+        if (k < SALE2) a.timer = Math.max(a.timer, SALE2 + 0.4 - k); else a.timer = Math.min(a.timer, 0.4);
+        if (k > 2.2 && k < 4.4) { mode = hash01(a.i, 2) < 0.5 ? 'point' : 'talk'; amount = 0.75 * Math.min(1, (k - 2.2) * 3, (4.4 - k) * 3); }   // orders
+        else if (k > 8.4 && k < 9.9) { mode = 'hold'; amount = 0.6 * Math.min(1, (k - 8.4) * 3, (9.9 - k) * 3); }                     // takes it
+        else if (k > 9.9) { mode = 'nod'; amount = 0.8 * Math.min(1, (k - 9.9) * 4); }                                                // «thank you»
+        else if (k > 4.4 && k < 8.4) { mode = 'still'; face += Math.sin(t * 0.5) * 0.3; }
+      } else if (spot.k === 0 && spot.line.seller) {
         const s = spot.line.seller, k = (clock + s.beat) % SALE;
         face = toward(a.x, a.z, s.x, s.z);
         if (k > 2.4 && k < 4.6) amount = 0.75 * Math.min(1, (k - 2.4) * 3, (4.6 - k) * 3);
         else if (k > 5) { mode = 'point'; amount = 0.62 * Math.min(1, (k - 5) * 2.5, (SALE - k) * 2.5); }
-      } else if (spot.k === 0) amount = 0.6 * pulse(t, 5, 0.5, 3.4);
+      } else if (spot.k === 0) { amount = 0.6 * pulse(t, 5, 0.5, 3.4); if (REAL) mode = 'talk'; }
       else face += Math.sin(t * 0.55) * 0.2;
     } else if (spot?.kind === 'photo') {
       amount = pulse(t, 5.5, 1, 4.2); mode = 'photo';
-    } else if (spot?.kind === 'pose') amount = 0.5 * pulse(t, 6, 3.5, 5);
+    } else if (spot?.kind === 'pose') { amount = 0.5 * pulse(t, 6, 3.5, 5); if (REAL && amount > 0) mode = 'wave'; }
     else face += Math.sin(t * 0.6) * 0.45;
     let dh = Math.atan2(Math.sin(face - a.heading), Math.cos(face - a.heading));
     a.heading += Math.max(-3 * dt, Math.min(3 * dt, dh));
@@ -412,13 +451,52 @@ export function startWalkers(api, built, ev, walk) {
       pose(a.i, a.x, 0, a.z, a.heading, clock * (mode === 'clap' ? 11 : 4) + a.seed, amount, mode);
     }
   }
+  const SALE2 = 10.8;   // the real sellers' exchange: greet, take the order, prepare it at the back, hand it over
 
   /* ---------- the sellers: greet, listen, hand over; with nobody at the counter, call to the passers-by ---------- */
   let shop = 0;
   // the camera close by and in front of a counter (street level, within 9 m)
   const camNear = (s) => { const c = api.camera.position; if (c.y > 6) return false; const dx = c.x - s.x, dz = c.z - s.z; return dx * dx + dz * dz < 81 && dx * Math.sin(s.r) + dz * Math.cos(s.r) > 0.5; };
+  // the real sellers, every picture: one exchange per customer (SALE2 s): «welcome», takes the order with a nod, turns to
+  // the back of the stand to make it up, turns round and hands it over the counter; nobody there: beckons passers-by
+  // in, waves to the viewer walking past, sets the goods out
+  function serveReal(dt) {
+    for (const s of sellers.list) {
+      const front = s.line?.[0], a = front?.owner, serving = a && a.state === 'stay' && a.spot === front;
+      if (serving && s.buyer !== a) { s.buyer = a; s.saleAt = clock; }
+      if (!serving) s.buyer = null;
+      let face = s.r, mode = 'still', amount = 0;
+      const k = clock - (s.saleAt || 0);
+      if (serving && k < SALE2) {
+        const toBuyer = toward(s.x, s.z, a.x, a.z);
+        face = toBuyer;
+        if (k < 2.2) { mode = 'talk'; amount = 0.85 * Math.min(1, k * 3, (2.2 - k) * 3); }                         // «welcome»
+        else if (k < 4.4) { mode = 'nod'; amount = 0.8 * Math.min(1, (k - 2.2) * 3, (4.4 - k) * 3); }               // takes the order
+        else if (k < 7.9) { face = s.r + Math.PI * 0.85; mode = 'work'; amount = Math.min(1, (k - 4.9) * 2.5, (7.9 - k) * 3); }   // makes it up
+        else if (k < 9.9) { mode = 'hold'; amount = 0.7 * Math.min(1, (k - 8.2) * 3, (9.9 - k) * 3); }               // hands it over
+        else { mode = 'talk'; amount = 0.5 * Math.min(1, (k - 9.9) * 3); }                                            // «enjoy»
+      } else if (camNear(s)) {
+        const c = api.camera.position, kk = (clock + s.beat) % 6;
+        face = toward(s.x, s.z, c.x, c.z);
+        if (kk < 2.6) { mode = 'wave'; amount = Math.min(1, kk * 3, (2.6 - kk) * 3); } else { mode = 'invite'; amount = 0.9 * Math.min(1, (kk - 2.6) * 3, (6 - kk) * 3); }
+      } else {
+        const [px, pz] = [s.x + Math.sin(s.r) * 2.2, s.z + Math.cos(s.r) * 2.2];
+        let seen = null, best = 2.8;
+        near(px, pz, (b) => { if (!b.still && !b.staff && b.state === 'walk') { const d = Math.hypot(b.x - px, b.z - pz); if (d < best) { best = d; seen = b; } } });
+        const kk = (clock + s.beat * 3) % 14;
+        if (seen && kk < 5) { face = toward(s.x, s.z, seen.x, seen.z); mode = 'invite'; amount = 0.85 * pulse(kk, 14, 0.4, 4.4); }   // «please, come in»
+        else if (kk > 8 && kk < 12.5) { mode = 'work'; amount = Math.min(1, (kk - 8) * 2.5, (12.5 - kk) * 2.5); face = s.r + Math.sin(clock * 0.5 + s.beat) * 0.3; }   // setting the goods out
+        else face = s.r + Math.sin(clock * 0.4 + s.beat) * 0.3;
+      }
+      const dh = Math.atan2(Math.sin(face - s.heading), Math.cos(face - s.heading));
+      s.heading += Math.max(-3.6 * dt, Math.min(3.6 * dt, dh));
+      sellers.crowd.userData.pose(s.i, s.x, s.y || 0, s.z, s.heading, 0, amount, mode);
+    }
+    sellers.crowd.userData.commit();
+  }
   function serve(dt) {
     if (!sellers) return;
+    if (REAL) { serveReal(dt); return; }
     shop -= dt;
     if (shop > 0) return;
     shop = 0.07;
@@ -445,7 +523,7 @@ export function startWalkers(api, built, ev, walk) {
       }
       let dh = Math.atan2(Math.sin(face - s.heading), Math.cos(face - s.heading));
       s.heading += Math.max(-0.3, Math.min(0.3, dh));
-      sellers.crowd.userData.pose(s.i, s.x, 0, s.z, s.heading, clock * (mode === 'hold' ? 7 : 4) + s.beat, amount, mode);
+      sellers.crowd.userData.pose(s.i, s.x, s.y || 0, s.z, s.heading, clock * (mode === 'hold' ? 7 : 4) + s.beat, amount, mode);
     }
     sellers.crowd.userData.commit();
   }
@@ -463,10 +541,73 @@ export function startWalkers(api, built, ev, walk) {
     const face = toward(a.x, a.z, s.x, s.z), dh = Math.atan2(Math.sin(face - a.heading), Math.cos(face - a.heading));
     a.heading += Math.max(-4 * dt, Math.min(4 * dt, dh));
     const since = a.total - a.timer;
-    pose(a.i, a.x, 0, a.z, a.heading, clock * 4 + a.seed, since > 1.4 && since < 2.9 ? 0.55 : 0, 'talk');   // asks, then listens
+    if (REAL && a.timer < 2.2) pose(a.i, a.x, 0, a.z, a.heading, 0, 0.85 * Math.min(1, (2.2 - a.timer) * 3, a.timer * 3), 'nod');   // «thanks»
+    else pose(a.i, a.x, 0, a.z, a.heading, clock * 4 + a.seed, since > 1.4 && since < 2.9 ? 0.55 : 0, 'talk');   // asks, then listens
   }
   let scan = 0;
+  function organizersReal(dt) {
+    scan -= dt;
+    const look = scan <= 0; if (look) scan = 0.25;
+    for (const s of team) {
+      if (s.state === 'walk') { s.still = false; stride(s, dt); continue; }    // on the round: keeps clear of everybody like a visitor
+      s.still = true;
+      const a = s.with;
+      let face = s.face ?? s.r, mode = 'still', amount = 0;
+      if (a && a.state === 'meet' && a.host === s) {
+        // with a visitor: «welcome», listens to the question, shows the way with the arm on that side, «go ahead»
+        const since = a.total - a.timer, toV = toward(s.x, s.z, a.x, a.z);
+        face = toV;
+        if (since > a.total - 3 && a.resume) {
+          const [px, pz] = a.resume.path[a.resume.path.length - 1], rel = Math.atan2(Math.sin(toward(s.x, s.z, px, pz) - toV), Math.cos(toward(s.x, s.z, px, pz) - toV));
+          face = toV + Math.max(-0.9, Math.min(0.9, rel * 0.55));
+          mode = rel > 0 ? 'pointL' : 'point'; amount = Math.min(1, (since - (a.total - 3)) * 2.5, Math.max(0, a.timer * 2.5));
+        } else if (since < 1.5) { mode = 'talk'; amount = 0.8 * Math.min(1, since * 3, (1.5 - since) * 3); }
+        else { mode = 'nod'; amount = 0.6; }
+      } else {
+        if (a) s.with = null;
+        s.cool -= dt; s.timer -= dt;
+        if (look && s.cool <= 0 && s.wave <= 0) {
+          let found = null, best = 3.1;
+          near(s.x, s.z, (b) => {
+            if (b.still || b.staff || b.state !== 'walk' || b.cool > 0 || !b.path || b.spot?.kind === 'queue') return;
+            const d = Math.hypot(b.x - s.x, b.z - s.z);
+            if (d < best && d > 0.8) { best = d; found = b; }
+          });
+          if (found && rnd() < 0.5) {
+            found.state = 'meet'; found.host = s; found.total = found.timer = 6.5 + rnd() * 3; found.resume = { path: found.path, seg: found.seg }; found.path = null; found.v = 0;
+            s.with = found; s.wave = 0;
+          } else if (found) { s.wave = 2.6; s.greet = found; s.cool = 4 + rnd() * 5; found.cool = 25; }
+        }
+        if (s.wave > 0) {   // a wave to somebody passing
+          s.wave -= dt; face = toward(s.x, s.z, s.greet.x, s.greet.z); mode = 'wave'; amount = Math.max(0, Math.min(1, Math.min(2.6 - s.wave, s.wave) * 3));
+        } else if (s.timer <= 0 && s.beat.length) {
+          // on to the next place of the round (back to the post between them)
+          const goal = s.leg % 2 ? s.post : s.beat[(s.leg >> 1) % s.beat.length];
+          const from = snap(s.x, s.z, 4), to = snap(goal[0], goal[1], 3), path = from && to && route(from, to);
+          s.leg++;
+          if (path && path.length > 1) {
+            path[0] = [s.x, s.z]; path[path.length - 1] = goal;
+            Object.assign(s, { path, seg: 1, state: 'walk', v: 0, mark: [s.x, s.z], markAt: clock, stuck: 0, still: false, face: null });
+            s.lookTo = s.leg % 2 ? toward(s.x, s.z, goal[0], goal[1]) : s.r;
+            continue;
+          }
+          s.timer = 5;
+        } else {
+          // standing at the post or a stop: looks over the place, now and then the other way
+          const k = (clock * 0.11 + s.i * 0.37) % 1;
+          face = (s.face ?? s.r) + Math.sin(clock * 0.3 + s.i * 2.1) * 0.6;
+          mode = k < 0.35 ? 'look' : 'still';
+        }
+      }
+      const dh = Math.atan2(Math.sin(face - s.heading), Math.cos(face - s.heading));
+      s.heading += Math.max(-3.2 * dt, Math.min(3.2 * dt, dh));
+      staffCrowd.userData.pose(s.i, s.x, 0, s.z, s.heading, 0, amount, mode);
+    }
+    for (const a of agents) if (a.cool > 0) a.cool -= dt;
+    staffCrowd.userData.commit();
+  }
   function organizers(dt) {
+    if (REAL) { organizersReal(dt); return; }
     scan -= dt;
     const look = scan <= 0; if (look) scan = 0.25;
     let touched = false;
@@ -534,5 +675,6 @@ export function startWalkers(api, built, ev, walk) {
   }
   // a walkable way between two points, for the camera's visitor's-eye walk (main.js)
   const pathBetween = (a, b) => { const s = snap(a[0], a[1], 14), t = snap(b[0], b[1], 14); return s && t ? route(s, t) : null; };
+  if (/debug/.test(location.search)) (window.__walkers ||= []).push({ team, sellers, agents, stats });
   return { tick, setExtra, base, max: base + pool.length, stats, grid, agents, spots, baseAgents, pathBetween };
 }

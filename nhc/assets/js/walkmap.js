@@ -4,7 +4,7 @@
 // theatre steps) closes the half-metre cell it touches. Surfaces still come from the walking picture.
 //   walk: { w, h, px, x0, z0, cost }  →  { grid (cost per cell, 0 = closed), solid (1 = something stands there) }
 
-import { OUTLINE, LANE } from './fitness-court.js?v=11';
+import { OUTLINE, LANE } from './fitness-court.js?v=32';
 
 const SUB = 4;   // the view from above is four times finer than the walking cells: thin posts are not missed
 
@@ -41,6 +41,15 @@ export function carveWalk(api, walk, ev, eventGroup, keepOut = []) {
   for (const c of park?.padel || []) fill(rect(c.x, c.z, 10.02, 20, c.angle, 0.4), 0);
   if (amphi) each([amphi.cx - 23, amphi.cz - 23, amphi.cx + 23, amphi.cz + 23], (k, x, z) => { if (Math.hypot(x - amphi.cx, z - amphi.cz) < 22.5) grid[k] = 0; });
   for (const [x, z, r] of keepOut) each([x - r, z - r, x + r, z + r], (k, px, pz) => { if (Math.hypot(px - x, pz - z) <= r) grid[k] = 0; });
+  // tall thin walls and the gate's posts (client, 2026-12-04: visitors walked through the entrance wall): seen from above
+  // a 3 m wall shows only its top, above the 0.3 – 1.6 m band read below, and its sides edge-on, so it is closed here
+  for (const it of ev.items) {
+    if (it.t === 'wall') fill(rect(it.x, it.z, it.len, 0.25, it.a, 0.25), 0);
+    else if (it.t === 'gate') {   // posts either side of the opening, across the corridor (the corridor runs along a)
+      const c = Math.cos(it.a), sn = Math.sin(it.a);
+      for (const side of [-1, 1]) { const v = side * (it.w / 2 + 0.375); fill(rect(it.x - sn * v, it.z + c * v, (it.d || 1) + 0.2, 0.95, it.a, 0.15), 0); }
+    }
+  }
 
   /* ---------- what stands on the ground, seen from above ---------- */
   const solid = new Uint8Array(W * H);
@@ -97,7 +106,10 @@ export function carveWalk(api, walk, ev, eventGroup, keepOut = []) {
   }
   for (let k = 0; k < W * H; k++) if (solid[k]) grid[k] = 0;
   // thin fences that a view from above can miss give their lines (userData.blockLines: [ax, az, bx, bz])
+  const others = new Set(Object.entries(api.layers || {}).filter(([n, l]) => n.startsWith('event-') && l !== eventGroup).map(([, l]) => l));
+  const ofOther = (o) => { for (let p = o; p; p = p.parent) if (others.has(p)) return true; return false; };   // another event's fences
   scene.traverse((o) => {
+    if (o.userData?.blockLines && ofOther(o)) return;
     for (const [ax, az, bx, bz] of o.userData?.blockLines || []) {
       const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2);
       for (let s = 0; s <= n; s++) {

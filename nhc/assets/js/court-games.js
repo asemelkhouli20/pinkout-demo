@@ -3,7 +3,7 @@
 // watch and clap, one organizer walks from table to table and talks with the players, and one welcomes at the edge.
 // The tables themselves are permanent (fitness-court.js). Returns tick(t).
 
-import { PINGPONG, FOOSBALL } from './fitness-court.js?v=11';
+import { PINGPONG, FOOSBALL } from './fitness-court.js?v=32';
 
 export function buildCourtGames({ THREE, g, makePeople, mergeGeometries, rnd, tmp, ground, lite, std, keepOut = [] }) {
   const list = [];
@@ -63,7 +63,7 @@ export function buildCourtGames({ THREE, g, makePeople, mergeGeometries, rnd, tm
     } else {
       const k = (u - legs[at].stay) / legs[at].walk, [nx, nz] = round[(at + 1) % round.length];
       const x = gx + (nx - gx) * k, z = gz + (nz - gz) * k, walked = k * legs[at].walk * 0.8;
-      crowd.userData.pose(guide.i, x, 0, z, face(gx, gz, nx, nz), walked / 0.62 * Math.PI, 1, 'walk');
+      crowd.userData.pose(guide.i, x, 0, z, face(gx, gz, nx, nz), walked / 0.62 * Math.PI, 1, crowd.userData.real ? 'go' : 'walk');
     }
     const wave = Math.max(0, Math.min(1, Math.min((t % 8) - 0.5, 3.4 - (t % 8)) * 2));
     crowd.userData.pose(host.i, host.x, 0, host.z, host.r + wave * 0.5, t * 3, wave, 'talk');

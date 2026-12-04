@@ -14,15 +14,22 @@
 //   group.userData.commit()                                                                 once a frame
 //   group.userData.limit(n)                                                                 draw only the first n people
 
+import { makeRealPeople, realPeople } from './people-real.js?v=21';
+
 export function makePeople(THREE, { mergeGeometries, rnd, tmp, ground, lite = false }, list) {
+  // computers: real scanned people with motion capture (people-real.js), once loaded; phones keep these drawn ones
+  const real = !lite && list.length ? realPeople() : null;
+  if (real) return makeRealPeople(THREE, { rnd, ground }, list, real);
   const g = new THREE.Group();
   g.userData.noBlock = true;     // people are not obstacles in the walking map (walkmap.js)
   if (!list.length) { g.userData.pose = () => {}; g.userData.commit = () => {}; g.userData.limit = () => {}; g.userData.step = () => 0.62; g.userData.size = () => 1; g.userData.count = 0; return g; }
   const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, vertexColors: true, ...extra });   // vertex colours carry the soft shading (see part())
-  const white = mat('#ffffff'), cloth = mat('#ffffff', { roughness: 0.92 }), skinM = mat('#ffffff', { roughness: 0.65 });
+  // fabric: a soft sheen at grazing angles (cotton and crepe catch the light at the edges), off on the light build
+  const fabric = (extra = {}) => lite ? mat('#ffffff', { roughness: 0.92, ...extra }) : new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.9, vertexColors: true, sheen: 0.25, sheenRoughness: 0.7, sheenColor: new THREE.Color('#9a9a9a'), ...extra });
+  const white = mat('#ffffff'), cloth = fabric(), skinM = mat('#ffffff', { roughness: 0.55 });
   const dark = mat('#ffffff', { roughness: 0.5 });
-  const shemagh = mat('#ffffff', { map: shemaghTexture(THREE), roughness: 0.9, side: THREE.DoubleSide });
-  const drapeM = mat('#ffffff', { roughness: 0.92, side: THREE.DoubleSide });
+  const shemagh = fabric({ map: shemaghTexture(THREE), side: THREE.DoubleSide });
+  const drapeM = fabric({ side: THREE.DoubleSide });
   const S = lite ? 10 : 16, B = lite ? 7 : 9;
 
   /* ---------- shapes (each limb built at its place on the body; it turns about its joint) ---------- */
@@ -171,7 +178,7 @@ export function makePeople(THREE, { mergeGeometries, rnd, tmp, ground, lite = fa
 
   /* ---------- who wears what ---------- */
   const SKIN = ['#c99a73', '#b9845e', '#d6a985', '#a8754f', '#c28c64'];
-  const KID = ['#e05a8a', '#3d7bd8', '#f2c94c', '#6fbf73', '#a77de0', '#f08a3c', '#f4f4f2', '#e64545'];
+  const KID = ['#c95a80', '#3f6fb8', '#e0b84a', '#62a066', '#8f72c2', '#d9803f', '#ecebe6', '#c94848'];   // dyed cotton, not neon
   const PANTS = ['#2d3e5c', '#3b3b3b', '#6b7a8f', '#2a2a2a', '#8a6d5a'];
   const THOBES = ['#eeece5', '#eeece5', '#ebe8df', '#e6e1d3', '#dedacf', '#cfc8b7', '#b4bac1'];   // fabric whites, never a glaring white
   const pick = (a) => a[Math.floor(rnd() * a.length)];
@@ -500,9 +507,9 @@ function shemaghTexture(THREE) {
   const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
   const x = c.getContext('2d');
   x.fillStyle = '#f4f1ec'; x.fillRect(0, 0, N, N);
-  x.fillStyle = '#a9131c';
+  x.fillStyle = '#9e1620';
   for (let i = 0; i < N; i += 8) for (let j = 0; j < N; j += 8) if ((i + j) % 16 === 0) x.fillRect(i, j, 8, 8);
   for (let i = 0; i < N; i += 8) { x.globalAlpha = 0.75; x.fillRect(i + 3, 0, 2, N); x.fillRect(0, i + 3, N, 2); }
   x.globalAlpha = 1;
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 1.5); t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(9, 3.2);   // about 1 cm checks, as the real cloth t.anisotropy = 4; return t;
 }

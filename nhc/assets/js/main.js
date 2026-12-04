@@ -1,19 +1,26 @@
 // Page logic: the scroll tour of the park (one card per stop, the camera flies there), the explorer (free camera,
 // measuring, sun / night, layers, minimap, survey coordinates) and the HTML labels over the model.
-import { createScene, HEIGHTS } from './scene.js?v=109';
-import { buildEvent } from './event3d.js?v=57';
+import { createScene, HEIGHTS } from './scene.js?v=188';
+import { buildEvent } from './event3d.js?v=135';
 import { makeLawnMound } from './mound.js?v=5';
-import { fixGround } from './ground-fix.js?v=8';
-import { reshapeSite, paintMinimap, EQUIPMENT, LAWN as HILL } from './fitness-court.js?v=11';
+import { fixGround } from './ground-fix.js?v=28';
+import { reshapeSite, paintMinimap, EQUIPMENT, LAWN as HILL } from './fitness-court.js?v=32';
+import { trueTrack } from './track-true.js?v=1';
 import { setupPhoto } from './photo.js?v=1';
-import { startTraffic, buildRouteGuide } from './traffic.js?v=32';
+import { startTraffic, buildRouteGuide } from './traffic.js?v=58';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
-import { startLife } from './life.js?v=15';
-import { planMarathon } from './marathon.js?v=9';
-import { createSoundscape } from './sound.js?v=2';
+import * as T3 from './vendor/three.module.min.js';
+import { loadRealPeople } from './people-real.js?v=21';
+import { loadLeafPhotos } from './leaf-photos.js?v=1';
+import { startLife } from './life.js?v=46';
+import { createSoundscape } from './sound.js?v=3';
+import { setupInspect } from './inspect.js?v=35';
+import { setupNearby } from './nearby.js?v=26';
 
 const $ = (s, el = document) => el.querySelector(s);
 const coarse = matchMedia('(pointer: coarse)').matches;
+// real people (Rocketbox, motion capture) on computers: start fetching now, wait for them just before the park is built
+const realLoad = coarse || /[?&]hq=0/.test(location.search) ? null : Promise.all([loadRealPeople(T3), loadLeafPhotos()]);   // and the photographed leaves for the planting
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fmt = (n, d = 2) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -35,7 +42,7 @@ if (park.paving) park.paving.levelMap = await new Promise((res) => {
     res({ w: img.width, h: img.height, up });
   };
   img.onerror = () => res(null);
-  img.src = `assets/park/${park.paving.level.file}?v=${Date.now() % 1e7}`;
+  img.src = `assets/park/${park.paving.level.file}?v=2`;
 });
 boot.to(32, 36, 'تحميل الممرات والمناسيب');
 // empty land inside the sheet (tools/void.py): no plan there, the surrounding neighbourhood continues instead
@@ -52,30 +59,50 @@ park.voidMap = await new Promise((res) => {
     res({ w: img.width, h: img.height, on, img: c, pxPerMetre: 2 });
   };
   img.onerror = () => res(null);
-  img.src = `assets/park/void.png?v=${Date.now() % 1e7}`;
+  img.src = `assets/park/void.png?v=2`;
 });
 
+// one lamp pole per lamp: the drawing marks a pole as a small square, and its four corners had been read as four poles
+// standing together (client, 3 Dec 2026: "what is with the poles gathered in one place")
+park.poles = (() => {
+  const out = [];
+  for (const [x, z] of park.poles) {
+    const g = out.find((q) => Math.hypot(q.x / q.n - x, q.z / q.n - z) < 1.2);
+    if (g) { g.x += x; g.z += z; g.n++; } else out.push({ x, z, n: 1 });
+  }
+  return out.map((q) => [q.x / q.n, q.z / q.n]);
+})();
 reshapeSite(park);   // the fitness court, its south side and the track as they are built (fitness-court.js)
+// the bench the drawing puts in the kids' zone way in is not there (client, 2026-12-04: «هذا الكرسي … غير موجود»)
+park.seats = park.seats.filter((s) => { const cx = s.poly.reduce((a, p) => a + p[0], 0) / s.poly.length, cz = s.poly.reduce((a, p) => a + p[1], 0) / s.poly.length; return ![[-53.31, -59.55]].some(([x, z]) => Math.hypot(cx - x, cz - z) < 0.6); });
 park.mound = makeLawnMound(HILL);
-const MARATHON = planMarathon(park);   // the opening run's course, measured on the track's own centre line
 // the trees the drawing shows at the entrance gate are not there (client, 2026-11-29): the one in front of the walls on
 // the street side, and the two on the axis where the walled way opens into the park
 park.trees = park.trees.filter(([x, z]) => ![[-77.047, -5.003], [-54.298, -14.989], [-48.713, -15.983]].some(([a, b]) => Math.hypot(x - a, z - b) < 0.5));
+// trees the drawing stands in the middle of footpaths, car-park bays and the parking aisle, or on the track (client,
+// 2 Dec 2026: "no trees in silly places"): trunks on hard paving with no bed or pit round them
+{
+  const OFF = [[-74.21, -68.89], [-22.73, -46.24], [96.65, -47.41], [-21.94, -15.4], [-89.91, -26.52], [-86.08, -19.77], [-82.33, -12.99], [-26.84, 24.05], [63.31, -44.58], [103.21, -62.65], [42.07, -77.46]];
+  const gone = ([x, z]) => OFF.some(([a, b]) => Math.hypot(x - a, z - b) < 0.5);
+  const lost = park.trees.filter(gone);
+  park.trees = park.trees.filter((t) => !gone(t));
+  park.uplights = park.uplights?.filter(([x, z]) => !lost.some(([a, b]) => Math.hypot(x - a, z - b) < 1.6));   // their uplights go with them
+}
+// the red track: one smooth closed loop, everything beside it moved with it, nothing standing on it (track-true.js)
+trueTrack(park, (x, z) => x > -74 && x < 3 && z < -60);
+// nothing stands on a seat or seat wall (a bin was drawn on top of one): bins, bollards, poles and signs move off
+{
+  const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+  const near = (P, x, z, r) => P.some(([a, b], i) => { const [c, d] = P[(i + 1) % P.length], dx = c - a, dz = d - b, t = Math.max(0, Math.min(1, ((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(a + dx * t - x, b + dz * t - z) < r; });
+  const onSeat = ([x, z]) => park.seats.some((st) => st.poly && (inPoly(st.poly, x, z) || near(st.poly, x, z, 0.3)));
+  for (const key of ['bins', 'bollards', 'bollardsDrawn', 'poles', 'signs']) if (park[key]) park[key] = park[key].filter((p) => !onSeat(p));
+}
 // the street from the north-east runs into the plan's turning circle (client, 2026-11-29: streets must connect): the
 // circle's kerb and edge line no longer cut across the mouth where the two meet
 {
   const mouth = ([x1, z1, x2, z2]) => { const x = (x1 + x2) / 2, z = (z1 + z2) / 2; return x > 85 && x < 92 && z > -118.5 && z < -106.5; };
   park.curbs = park.curbs.filter((c) => !mouth(c));
   if (Array.isArray(park.roadEdges)) park.roadEdges = park.roadEdges.filter((c) => !mouth(c));
-}
-{ // where the run leaves the street for the track (client, 2026-11-29): no tree, planting or kerb stands across the way
-  const way = MARATHON.path.slice(3, 9);
-  const dist = (x, z) => { let m = Infinity; for (let k = 1; k < way.length; k++) { const [ax, az] = way[k - 1], [bx, bz] = way[k], L2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / L2)); m = Math.min(m, Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az))); } return m; };
-  park.trees = park.trees.filter(([x, z]) => dist(x, z) > 4.8);   // the crown reaches over the way too
-  park.palms = park.palms.filter(([x, z]) => dist(x, z) > 3.4);
-  park.shrubs = park.shrubs.filter(([x, z]) => dist(x, z) > 2.6);
-  for (const k of ['poles', 'bins', 'bollards', 'bollardsDrawn']) if (Array.isArray(park[k])) park[k] = park[k].filter((p) => dist(p[0], p[1]) > 1.6);
-  park.curbs = park.curbs.filter(([x1, z1, x2, z2]) => Math.min(dist(x1, z1), dist(x2, z2), dist((x1 + x2) / 2, (z1 + z2) / 2)) > 1.7);
 }
 let soundAt = null, soundCue = null;                    // the soundscape follows the slide (set up below)
 { // the minimap shows the same corrected ground
@@ -170,14 +197,14 @@ const walkMap = EVJ.walk ? new Promise((res) => {
 // what each zone is, in the deck's words and numbers
 const ZONE_TEXT = {
   ruh: {
-    entrance: ['بوابة الدخول: بوابة بعرض 6 م وارتفاع 3 م بين جداريتين بارتفاع 3 م، وكاونتر استقبال بطول 3 م — على الممشى الغربي في الفتحة بين قسمي المواقف، ويمتد الجداران نحو 12 م أمام البوابة فوق الرصيف حتى حافة الشارع، فيشكّلان حاجزًا يقسم المواقف قسمين (الصفحات 7 – 10).', [[M('6 × 3'), 'البوابة'], [M('3 × 0.7 × 1.1'), 'كاونتر الاستقبال']]],
+    entrance: ['بوابة الدخول: بوابة بعرض 6 م وارتفاع 3 م بين جداريتين بارتفاع 3 م — على الممشى الغربي في الفتحة بين قسمي المواقف، ويمتد الجداران نحو 12 م أمام البوابة فوق الرصيف حتى حافة الشارع، فيشكّلان حاجزًا يقسم المواقف قسمين (الصفحات 7 – 10).', [[M('6 × 3'), 'البوابة']]],
     vip: ['بوابة كبار الزوار VIP على الممر المحاذي لمركز المبيعات، من المواقف إلى الحديقة: ليست بوابة واحدة، بل تكوين من الأشكال — 5 أقواس هندسية متتابعة بالأسود وحواف ذهبية مضيئة، وشرائح مائلة على الجانبين، وتاج فوق المدخل، وسجادة حمراء. تصميم مقترح قابل للتعديل.', [[n('5'), 'أقواس'], ['VIP', 'كبار الزوار']]],
     foodtrucks: ['ساحة الفود ترك: القسم الشمالي من مواقف الممشى الغربي (جهة مضمار الجري) مخصص لعربات الطعام، كل عربة في المواقف ونافذة البيع على الممشى، وأمامها طاولات بمظلات وحبال إضاءة.', null],
     parking: ['مواقف كبار الزوار VIP: القسم الجنوبي من مواقف الممشى الغربي (جهة مركز المبيعات) مخصص لكبار الزوار فقط. يدخلونه من المسار الأحمر شمال الجزيرة المزروعة، ويخرجون من الفتحة التي في طرفها الجنوبي الغربي. الزوار العاديون يوقفون في مواقف المسجد.', [['VIP', 'مواقف مخصصة']]],
     kids: ['منطقة الأطفال: قسمان داخل سياج مطبوع واحد ببوابة «منطقة الأطفال» على ممشى السوق، هما ألعاب الحديقة القائمة تحت المظلة، والمسطح الأخضر المجاور. على المسطح الأخضر: «قوة السرعة» و«قوة الدقة»، وورش للأطفال على طاولات مستديرة بمقاعد صغيرة. للأعمار 4 – 11 سنة. ومنظمون عند البوابة وعلى طاولات الورش وعند الألعاب وبجانب ألعاب الحديقة.', [[`${n('≈ 920')} م²`, 'المنطقة'], [n('5'), 'طاولات ورش'], [M('3 × 2'), 'جدار الدقة'], [n('4 – 11'), 'سنة']]],
     market: ['صف من الأكشاك مقاس 2 × 2 × 2.5 م على طول الممشى المؤدي إلى مركز المبيعات: منتجات محلية، أزياء، حرف يدوية، أطعمة ومشروبات، ومساحات للرعاة (الصفحة 16). وفي كل كشك بائع بمريلة يقف خلف طاولته، يستقبل الزبون ويناوله، وينادي المارة إذا خلا الكشك.', null],
-    padel: ['بطولة البادل على الملعبين بهوية روح الفرسان: أكثر من 190 لاعبًا من الرجال على 9 أيام، مع أعلام ومدرج صغير للجمهور. بوابة ترحيبية «بطولة البادل»، وفي الممر بين الملعبين طاولة التحكيم بلوحة النتيجة ومكتب التنظيم والتسجيل متجاورين، وحكم على كرسي عالٍ عند شبكة كل ملعب. لكل فريق لون، بقمصان تدريب مرقمة. والبوابة في بداية الممر بين الملعبين.', [[n('190+'), 'لاعبًا'], [n('2'), 'ملعبان'], [n('9'), 'أيام']]],
-    football: ['بطولة كرة القدم السداسية على الملعب الخماسي: 48 فريقًا و96 لاعبًا على 9 أيام، ويوم التتويج في اليوم التاسع. بوابة ترحيبية «بطولة كرة القدم»، ومكتب للتنظيم والتسجيل، وطاولة تحكيم بحكمين ولوحة النتيجة، وحكم ساحة يتابع اللعب. لكل فريق لون، بقمصان تدريب مرقمة. ومعه حكمان للراية على خطي التماس.', [[n('48'), 'فريقًا'], [n('96'), 'لاعبًا'], [n('6×6'), 'كرة قدم سداسية']]],
+    padel: ['بطولة البادل على الملعبين بهوية روح الفرسان: أكثر من 190 لاعبًا من الرجال على 9 أيام، مع أعلام ومدرج صغير للجمهور. بوابة ترحيبية «بطولة البادل»، ومكتب التسجيل عند البوابة في بداية الممر بين الملعبين. الممر مغلق من طرفه البعيد بجدار بهوية الفعالية، فالدخول والخروج من البوابة نفسها، وأمام الجدار طاولة التحكيم بحكمين جالسين ولوحة نتيجة متجهة لكل ملعب، وحكم على كرسي عالٍ عند شبكة كل ملعب. لكل فريق لون، بقمصان تدريب مرقمة.', [[n('190+'), 'لاعبًا'], [n('2'), 'ملعبان'], [n('9'), 'أيام']]],
+    football: ['بطولة كرة القدم الخماسية على الملعب الخماسي: 48 فريقًا على 9 أيام، ويوم التتويج في اليوم التاسع. بوابة ترحيبية «بطولة كرة القدم»، وطاولة واحدة للتسجيل والتحكيم بجانب خط التماس عند منتصف الملعب، بحكمين جالسين ولوحة النتيجة، وحكم ساحة يتابع اللعب. لكل فريق خمسة لاعبين بلون واحد وقمصان تدريب مرقمة.', [[n('48'), 'فريقًا'], [n('5×5'), 'كرة قدم خماسية'], [n('1'), 'طاولة تسجيل وتحكيم']]],
     baloot: ['بطولة البلوت: 4 طاولات خفيفة على المسطح الأخضر شمال مركز المبيعات، في صفين بينهما ممر، بكراسٍ خفيفة بقواعد مسطحة تحمي العشب. منظم يستقبل عند القوس، وآخر يتابع الطاولات. يحيط بالمسطح حاجز، والدخول والخروج من القوس نفسه. 31 مباراة على 9 أيام.', [[n('4'), 'طاولات'], [n('16'), 'لاعبًا'], [n('31'), 'مباراة']]],
     jackaroo: ['بطولة الجاكارو للسيدات: 4 طاولات خفيفة بلوحة الجاكارو على المسطح الأخضر المجاور للبلوت، في صفين بينهما ممر. اللاعبات والمنظمتان من السيدات: واحدة تستقبل عند القوس، وأخرى تتابع الطاولات. يحيط بالمسطح حاجز، والدخول والخروج من القوس نفسه. كراسٍ خفيفة بقواعد مسطحة تحمي العشب. عدد الطاولات مقترح، فملف الفعالية لا يذكر الجاكارو.', [[n('4'), 'طاولات'], [n('16'), 'لاعبة']]],
     stage: ['المسرح الروماني: مسرح بعرض 14 م وعمق 4 م وشاشة بارتفاع 4 م، مواجه لمدرج الجلوس. برنامج يومي من 5 مساءً حتى منتصف الليل، و9 ليالٍ عالمية للعروض الثقافية. وأمام المسرح سجادات الجلوس، وعلى جانبي الساحة 4 عربات للمشروبات والمأكولات ببائعيها، وبائعان متجولان بالصواني. لا يجلس أحد خلف المسرح ولا بمحاذاته.', [[M('14 × 4'), 'المسرح'], [M('4'), 'ارتفاع الشاشة'], [n('9'), 'ليالٍ عالمية']]],
@@ -185,14 +212,14 @@ const ZONE_TEXT = {
     fitness: ['ملعب اللياقة أثناء الفعالية: حاجز يحيط به، ومدخل واحد تحت قوس «ملعب اللياقة والألعاب»، ومنظمان عند المدخل، ومنظم يراقب أجهزة التعلق وآخر عند سلال السلة، ومنظمان عند طاولات التنس والفريرة.', [[n('6'), 'منظمين'], [n('6'), 'طاولات لعب']]],
   },
   winter: {
-    entrance: ['بوابة الدخول بنفس الهياكل المعاد استخدامها من روح الفرسان بكسوة شتوية، ويمتد حاجزها أمامها حتى حافة الشارع، والدخول مجاني لجميع الزوار (الصفحتان 48، 53).', [[M('6 × 3'), 'البوابة'], [M('3 × 0.7 × 1.1'), 'كاونتر الاستقبال']]],
+    entrance: ['بوابة الدخول بنفس الهياكل المعاد استخدامها من روح الفرسان بكسوة شتوية، ويمتد حاجزها أمامها حتى حافة الشارع، والدخول مجاني لجميع الزوار (الصفحتان 48، 53).', [[M('6 × 3'), 'البوابة']]],
     vip: ['بوابة كبار الزوار VIP على الممر المحاذي لمركز المبيعات: 5 أقواس هندسية متتابعة بالأسود وحواف ذهبية مضيئة، وشرائح مائلة، وتاج فوق المدخل، وسجادة حمراء. تصميم مقترح قابل للتعديل.', [[n('5'), 'أقواس'], ['VIP', 'كبار الزوار']]],
     kids: ['منطقة الأطفال الشتوية داخل نفس السياج حول القسمين، وعلى المسطح الأخضر: ورش الرسم والتلوين و«إبداعات صغيرة»، بطاولات أنشطة وخيام خشبية صغيرة (الصفحة 58). ومنظمون عند البوابة وعلى طاولات الورش وعند الألعاب وبجانب ألعاب الحديقة.', [[`${n('≈ 920')} م²`, 'المنطقة']]],
     market: ['أكشاك 2 × 2 × 2.5 م بكسوة شتوية: المأكولات العالمية، وأكواخ خشبية بأسقف مكسوة بالثلج للمشروبات الساخنة، وبوتيكات، وحبال إضاءة فوق الممشى، وركن تصوير مع رجل الثلج (الصفحات 60، 61، 67). وفي كل كشك بائع بمريلة يقف خلف طاولته، يستقبل الزبون ويناوله، وينادي المارة إذا خلا الكشك.', null],
     stage: ['المسرح بكسوة شتوية، وأمامه جلسات مجالس على المسطح: سجاد وطاولات منخفضة ومساند وفوانيس ومدافئ، مع عازف عود وفرقة سامري ودوسري وحائلي (الصفحات 59، 68، 69). وتُقام عروض السينما فعاليةً على المسرح نفسه. وعلى جانبي الساحة 4 عربات للمشروبات والمأكولات ببائعيها، وبائعان متجولان بالصواني. لا يجلس أحد خلف المسرح ولا بمحاذاته.', [[M('14 × 4'), 'المسرح']]],
     camp: ['الجلسة العربية على المسطح المرتفع بجانب ملعب اللياقة: نار في الوسط و4 مجالس بسجاد السدو والمراكي حولها، وبيت شعر في الخلف وخيمتان، وركن للقهوة العربية وقهوجي يدور بالدلة، وفوانيس وحبال أنوار تحيط بالمكان. مكان هادئ لا يمر فيه المشاة. تصميم مقترح قابل للتعديل.', [[n('4'), 'مجالس'], [n('1'), 'بيت شعر']]],
     fitness: ['ملعب اللياقة أثناء الفعالية: حاجز يحيط به، ومدخل واحد تحت قوس «ملعب اللياقة والألعاب»، ومنظمان عند المدخل، ومنظم يراقب أجهزة التعلق وآخر عند سلال السلة، ومنظمان عند طاولات التنس والفريرة.', [[n('6'), 'منظمين'], [n('6'), 'طاولات لعب']]],
-    tents: ['خيام الجلسات العائلية: خيمتان مخروطيتان بقماش أبيض طبيعي وهيكل خشبي، بداخلهما سجادة وطاولة منخفضة ومخدات وإضاءة دافئة، على المسطح الأخضر الشرقي، متقابلتين على محوره وأبوابهما إلى وسطه، وحول المسطح أعمدة إنارة وحبال أنوار (الصفحة 70).', [[n('2'), 'خيمتان']]],
+    tents: ['خيام الجلسات العائلية: خمس خيام صغيرة بأعمدة خيزران وقماش أبيض مربوط عند المدخل، في كل خيمة سجادة وكنبة منخفضة بمخدات وطاولة نحاسية ومقاعد راتان وفانوس معلّق، على المسطح الأخضر الشرقي وأبوابها إلى وسطه، وفي الوسط سجادة بأربعة مقاعد راتان، وحول المسطح أعمدة إنارة وحبال أنوار (الصفحة 70).', [[n('5'), 'خيام']]],
     games: ['الألعاب الحركية كلها في ملعب اللياقة الأزرق بجانب الجلسة العربية: جولف مصغّر، وطاولتا هوكي هوائي، ولوح سهام، وسلال كرة السلة الثلاث في الملعب، مع تنس الطاولة والفريرة. والدخول من بوابة الملعب الوحيدة، ومعهم منظمون (الصفحة 62).', [[n('2'), 'هوكي هوائي'], [n('3'), 'سلال كرة السلة']]],
     football: ['الملعب الخماسي لكرة القدم: مباريات ودية بين فريقين بقمصان تدريب مرقمة، مع حكم ساحة وحكمَي راية.', [[n('6×6'), 'كرة قدم'], [M('16.5 × 29.6'), 'الملعب']]],
     foodtrucks: ['ساحة الفود ترك الشتوية في القسم الشمالي من مواقف الممشى الغربي: شوكولاتة ساخنة وشاي كرك وشوربات وكريب، بطاولات ومظلات وحبال إضاءة.', null],
@@ -202,7 +229,7 @@ const ZONE_TEXT = {
 };
 const EVENT_INTRO = {
   ruh: { text: 'تجربة مجتمعية شبابية تنبض بالحماس والمنافسة، تجمع سكان وزوار وجهة الفرسان عبر البطولات الرياضية وتحديات المشاهير والجمهور. سبع مناطق، كلٌّ في موقعها من مخطط الفعالية (الصفحة 40).', facts: (e) => [[n(e.zones.length), 'مناطق'], [n(e.items.filter((i) => i.t === 'kiosk').length), 'كشكًا'], [n('3'), 'بطولات'], [n(e.people.length), 'زائرًا في النموذج']] },
-  winter: { text: 'تجربة شتوية تنبض بالدفء والمرح لإحياء المساحات المجتمعية في وجهات NHC. أُعيد استخدام البوابة والكاونتر والمسرح والأكشاك من روح الفرسان بكسوة جديدة، لخفض التكلفة والهدر (الصفحة 48).', facts: (e) => [[n(e.dates), 'المدة'], [n('75,000'), 'زائر'], [n(e.items.filter((i) => i.t === 'kiosk').length), 'كشكًا'], [n(e.zones.length), 'مناطق']] },
+  winter: { text: 'تجربة شتوية تنبض بالدفء والمرح لإحياء المساحات المجتمعية في وجهات NHC. أُعيد استخدام البوابة والمسرح والأكشاك من روح الفرسان بكسوة جديدة، لخفض التكلفة والهدر (الصفحة 48).', facts: (e) => [[n(e.dates), 'المدة'], [n('75,000'), 'زائر'], [n(e.items.filter((i) => i.t === 'kiosk').length), 'كشكًا'], [n(e.zones.length), 'مناطق']] },
 };
 const EVENT_STOPS = {};
 // eye-level view along the sponsor booths: stand on the walk before the first ones and look down the row
@@ -213,14 +240,14 @@ function boothView(e) {
 }
 // one line per place, as on a presentation slide (the full description stays under «التفاصيل»)
 const LEAD = {
-  entrance: 'من هنا يدخل الزوار: بوابة بعرض 6 م وكاونتر استقبال، وجداران يقسمان المواقف قسمين.',
+  entrance: 'من هنا يدخل الزوار: بوابة بعرض 6 م، وجداران يقسمان المواقف قسمين.',
   vip: 'كبار الزوار يدخلون من ممر خاص: أقواس سوداء بحواف ذهبية وسجادة حمراء حتى الحديقة.',
   foodtrucks: 'خمس عربات طعام على الممشى، وأمامها طاولات بمظلات تحت حبال الإضاءة.',
   parking: 'مواقف كبار الزوار بجانب المدخل، أما الزوار فيوقفون في مواقف المسجد.',
   kids: { ruh: 'الأطفال بين ورش الرسم وتحدّيَي السرعة والدقة وألعاب الحديقة، والمنظمون معهم في كل ركن.', winter: 'ورش الرسم والتلوين على المسطح، وخيام صغيرة، وألعاب الحديقة تحت المظلة.' },
   market: 'أكشاك على الممشى، في كل كشك بائع يستقبل الزوار ويقدّم منتجه.',
-  padel: 'مباريات البادل على الملعبين، والحكام على كراسيهم، والتسجيل في الممر بينهما.',
-  football: { ruh: 'دوري سداسي: فريقان بقمصان مرقمة، وحكم ساحة وحكما راية، وطاولة تحكيم.', winter: 'مباريات ودية على الملعب الخماسي: فريقان بقمصان مرقمة، وحكم ساحة وحكما راية.' },
+  padel: 'مباريات البادل على الملعبين، والحكام على كراسيهم، والتسجيل عند البوابة وطاولة التحكيم في نهاية الممر المغلق.',
+  football: { ruh: 'دوري خماسي: فريقان من خمسة لاعبين بقمصان مرقمة، وحكم ساحة، وطاولة واحدة للتسجيل والتحكيم.', winter: 'مباريات ودية خماسية: فريقان من خمسة لاعبين بقمصان مرقمة، وحكم ساحة.' },
   baloot: 'بطولة البلوت على المسطح: 4 طاولات، ومكتب يسجّل الفرق عند البوابة.',
   jackaroo: 'بطولة الجاكارو للسيدات: 4 طاولات، ومكتب تسجيل تديره منظمتان.',
   stage: { ruh: 'العرض على المسرح، والجمهور على المدرج، وعربات القهوة والفشار على الجانبين.', winter: 'عرض شتوي على المسرح، وجلسات سجاد أمامه، والجمهور على المدرج.' },
@@ -228,19 +255,19 @@ const LEAD = {
   camp: 'جلسة عربية هادئة: نار في طاولة حجرية، ومجالس سدو، وقهوة تدور على الضيوف.',
   games: 'الألعاب الحركية في ملعب اللياقة بجانب الجلسة العربية: جولف مصغّر، وهوكي هوائي، ولوح سهام، وسلال كرة السلة، مع تنس الطاولة والفريرة.',
   workshops: 'ورشتان على المسطحين البيضاويين: حياكة الآيس كاب، وصناعة الأساور.',
-  tents: 'خيمتان للعائلات على المسطح الشرقي، بسجاد ومخدات وإضاءة دافئة.',
+  tents: 'خمس خيام خيزران للعائلات على المسطح الشرقي، بسجاد وكنبة ومقاعد راتان وفانوس.',
 };
 // what is happening where: short tags pinned to the scene, shown one after another when the slide opens ([x, z, text])
 const NOTES = {
-  entrance: [[-63.5, -6, 'البوابة · 6 × 3 م'], [-58.5, -14.5, 'كاونتر الاستقبال'], [-70, 2, 'الحاجز يقسم المواقف']],
+  entrance: [[-63.5, -6, 'البوابة · 6 × 3 م'], [-70, 2, 'الحاجز يقسم المواقف']],
   vip: [[-36, 3, 'أقواس VIP'], [-30, -3, 'السجادة الحمراء'], [-40, 5, 'منظمان يستقبلان']],
   foodtrucks: [[-69.9, -27.6, 'عربة طعام'], [-74.3, -35.5, 'نافذة البيع على الممشى'], [-67, -33, 'طاولات بمظلات']],
   parking: [[-50, 12, 'مواقف VIP'], [-40, 18, 'المسار الأحمر للدخول']],
-  kids: { ruh: [[-48.4, -51.4, 'ورش رسم للأطفال'], [-57, -52.3, 'تحدي السرعة'], [-53.5, -43.3, 'تحدي الدقة'], [-54.3, -55.2, 'المدخل ومنظمتان']],
-          winter: [[-48.4, -51.4, 'طاولات ورش الأطفال'], [-43.4, -45.4, 'خيمة صغيرة'], [-54.3, -55.2, 'المدخل ومنظمتان']] },
+  kids: { ruh: [[-50.7, -50.3, 'ورش رسم للأطفال'], [-57, -52.3, 'تحدي السرعة'], [-53.5, -43.3, 'تحدي الدقة'], [-54.3, -55.2, 'المدخل ومنظمتان']],
+          winter: [[-50.7, -50.3, 'طاولات ورش الأطفال'], [-42.6, -47.6, 'خيمة صغيرة'], [-54.3, -55.2, 'المدخل ومنظمتان']] },
   market: [[-37.4, -50.5, 'بائع داخل كل كشك'], [-31.4, -45.5, 'طابور أمام الكشك'], [-25.6, -40.5, 'منتجات محلية']],
-  padel: [[-82.9, -84, 'مباراة جارية'], [-91.9, -91.3, 'التحكيم والتسجيل'], [-89, -84, 'حكم على الكرسي'], [-91.3, -72.4, 'بوابة البطولة']],
-  football: { ruh: [[9.9, -77, 'مباراة سداسية'], [-1.7, -72.5, 'طاولة التحكيم'], [-9.8, -67.5, 'تسجيل الفرق'], [17, -77.6, 'حكم الراية']], winter: [[9.9, -77, 'مباراة ودية'], [17, -77.6, 'حكم الراية']] },
+  padel: [[-82.9, -84, 'مباراة جارية'], [-92.35, -91.33, 'طاولة التحكيم'], [-89, -84, 'حكم على الكرسي'], [-91.3, -72.4, 'بوابة البطولة']],
+  football: { ruh: [[9.9, -77, 'مباراة خماسية'], [-0.39, -73.83, 'التسجيل والتحكيم']], winter: [[9.9, -77, 'مباراة ودية خماسية']] },
   baloot: [[-11.6, -47.4, '4 طاولات بلوت'], [-21.7, -45.8, 'تسجيل الفرق'], [-17.7, -47.3, 'المدخل والمخرج']],
   jackaroo: [[-23.3, -55.3, 'لاعبات الجاكارو'], [-13.1, -56.8, 'مكتب التسجيل'], [-18.1, -55.5, 'المدخل والمخرج']],
   stage: { ruh: [[71.5, -72.6, 'العرض'], [52, -58, 'الجمهور على المدرج'], [62.5, -65, 'جلسات السجاد'], [56, -76, 'عربات القهوة والفشار']],
@@ -249,8 +276,7 @@ const NOTES = {
   camp: [[-54.6, -85.6, 'النار في طاولة حجرية'], [-54.6, -92.5, 'بيت الشعر'], [-50.6, -88.7, 'ركن القهوة'], [-62, -86, 'مجلس سدو']],
   games: [[-31, -79.6, 'جولف مصغّر'], [-20.6, -79.7, 'هوكي هوائي'], [-18.6, -97, 'لوح السهام'], [-15.3, -85.7, 'سلال كرة السلة'], [-29.8, -89, 'تنس طاولة وفريرة'], [-26, -77.9, 'المدخل']],
   workshops: [[-23.25, -55.25, 'حياكة الآيس كاب'], [-11.75, -47.25, 'صناعة الأساور']],
-  tents: [[57.6, -23.3, 'خيمة عائلية'], [50.3, -28.7, 'خيمة عائلية'], [54, -26, 'المسطح مضاء ليلًا']],
-  marathon: [[MARATHON.start[0], MARATHON.start[1], 'خط البداية'], [MARATHON.enter[0], MARATHON.enter[1], 'الدخول إلى المضمار'], [MARATHON.finish[0], MARATHON.finish[1], 'خط النهاية عند مركز المبيعات']],
+  tents: [[51, -32.5, 'خيمة عائلية'], [59, -22.5, 'خيمة عائلية'], [51.5, -28, 'سجادة ومقاعد راتان']],
 };
 const pickFor = (v, id) => (v && !Array.isArray(v) && typeof v === 'object' ? v[id] : v);
 for (const e of EVENTS) {
@@ -274,11 +300,6 @@ for (const e of EVENTS) {
   stops.push({ id: `${e.id}-team`, ev: true, lead: 'منظمون بزي أخضر في كل منطقة: يستقبلون الزوار ويرشدونهم ويتابعون الأنشطة، ومشرف سلامة بسترة حمراء.', kicker: `فريق التنظيم · ${e.name}`, title: e.id === 'ruh' ? '57 منظمًا ومنظمة' : '49 منظمًا ومنظمة', at: [-39, 1], size: 15, az: -57, el: 20,
     text: 'التوزيع: المدخل والاستقبال 4، منطقة الأطفال 3، السوق والرعاة 3، ' + (e.id === 'ruh' ? 'البادل 3، كرة القدم 3، البلوت 2، ' : 'خيام العائلات 2، الألعاب الحركية 4، ورش العمل 2، ') + 'المسرح 5، المسارات والحشود 4 (منهم 2 عند بوابة كبار الزوار)، ومشرف سلامة بسترة حمراء، ومشرفان عام وميداني. ويُضاف 4 منظمين للسير عند تفرع VIP، ومنظمان عند طاولات ملعب اللياقة، و4 عند حاجزه وأجهزته، ومنظمة تستقبل في الجلسة العربية، ويزيد منظمو منطقة الأطفال بمن يقفون داخلها، ويستوقف المنظمون بعض الزوار للترحيب بهم وإرشادهم.' + (e.id === 'ruh' ? ' ويُضاف 4 في مكتبي التسجيل للبادل وكرة القدم.' : '') + (e.id === 'ruh' ? ' وتُضاف منظمتان لبطولة الجاكارو للسيدات، فهي غير واردة في ملف الفعالية.' : '') + ' الزي: أخضر داكن وعلى الظهر «منظم ORGANIZER».' + (e.id === 'winter' ? ' توزيع الشتاء مقترح، فملف الفعالية يحدد توزيع روح الفرسان فقط.' : ' (الصفحة 41).'),
     facts: () => [[n(e.id === 'ruh' ? '57' : '49'), 'منظمًا ومنظمة'], [n('1'), 'مشرف سلامة'], [n('2'), 'مشرفان']] });
-  // the opening: a run from the street through the park's red track to the sales center
-  stops.push({ zone: 'marathon', id: `${e.id}-marathon`, ev: true, kicker: `الافتتاح · ${e.name}`, title: 'ماراثون الافتتاح', at: MARATHON.view, size: 120, az: 200, el: 42,
-    lead: `ينطلق العدّاؤون من الشارع، ثم يدخلون مضمار الجري الأحمر، وينتهي السباق عند مركز المبيعات. طول المسار ${MARATHON.length} م.`, notes: NOTES.marathon,
-    text: `مسار الافتتاح: ${MARATHON.street} م على الشارع شمال الحديقة، ثم ${MARATHON.track} م على مضمار الجري الأحمر، وخط النهاية أمام مدخل مركز المبيعات. الطول الكلي ${MARATHON.length} م، مقاس على المسار نفسه في النموذج. مقترح قابل للتعديل.`,
-    facts: () => [[M(MARATHON.length), 'طول المسار'], [M(MARATHON.track), 'على المضمار']] });
   stops.push({ id: `${e.id}-plan`, ev: true, noTag: true, noJump: true, kicker: 'الخطة', title: 'مقترح قابل للتعديل', at: [-12, -55], size: 150, az: 196, el: 30, far: [150, 28],
     text: 'المواقع من خرائط العرض، والمقاسات من رسوماته. كل عنصر وُضع آليًا على الأرض المناسبة وبعيدًا عن الأشجار والأعمدة والمقاعد والأحواض. للتعديل: غيّر المقاسات أو الأعداد في <code dir="ltr">tools/events.py</code> وأعد التشغيل. وفي وضع الاستكشاف يمكنك قياس أي مسافة.',
     facts: () => [], cta: true });
@@ -290,12 +311,11 @@ for (const e of EVENTS) {
   for (let k = stops.length - 1; k >= 0; k--) if (stops[k].zone) stops.splice(k, 1);
   stops.splice(first, 0, ...zoneStops);
   zoneStops.forEach((s, k) => { if (s.auto) { const prev = k ? zoneStops[k - 1].at : [-62, 30]; s.az = azTo(s.at, prev); delete s.auto; } });
-  // the order of the show: the places as a visitor meets them, then the side notes (car parks and arrival, the opening
-  // run), then the plan
+  // the order of the show: the places as a visitor meets them, then the side note (car parks and arrival), then the plan
   const take = (pred) => { const k = stops.findIndex(pred); return k < 0 ? null : stops.splice(k, 1)[0]; };
   take((s) => s.zone === 'parking');   // the car park is a line of «الوصول والمواقف», not a stop of its own
-  const marathonStop = take((s) => s.zone === 'marathon'), teamStop = take((s) => /-team$/.test(s.id)), planStop = take((s) => /-plan$/.test(s.id));
-  stops.push(...[access, marathonStop, planStop].filter(Boolean));   // the organizers' slide is left out (client, 2026-11-29)
+  const teamStop = take((s) => /-team$/.test(s.id)), planStop = take((s) => /-plan$/.test(s.id));
+  stops.push(...[access, planStop].filter(Boolean));   // the organizers' slide is left out (client, 2026-11-29)
   // the drone's way through each place (client, 2026-11-29): in through the gates and along the walks, low and close.
   // Points are [x, z, height above the ground]; the camera looks ahead along the way unless `look` gives a point
   const byZone = (id) => stops.find((st) => st.zone === id);
@@ -396,17 +416,6 @@ for (const e of EVENTS) {
     stg.flight = { pass: [go(S, d, 44, q, -6, 11), go(S, d, 34, q, -2, 8.5)], look: [S[0], S[1], 2.4],
       final: { pos: go(S, d, 26, q, 4, 7.2), target: go(S, d, 3, q, 0, 1.6) } };
   }
-  // the opening run: from the start line down the street with the runners, into the red track, to the finish
-  if (marathonStop) {
-    const P = MARATHON.path, cum = [0];
-    for (let k = 1; k < P.length; k++) cum.push(cum[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
-    const total = cum.at(-1), streetEnd = MARATHON.street;
-    const pAt = (dd) => { let k = cum.findIndex((c) => c >= dd); k = Math.max(1, k < 0 ? cum.length - 1 : k); const f = (dd - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]); return [P[k - 1][0] + (P[k][0] - P[k - 1][0]) * f, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * f]; };
-    const pass = [];
-    for (let dd = -8; dd < total - 22; dd += 16) { const [x, z] = dd < 0 ? go(P[0], unit(P[0][0] - P[1][0], P[0][1] - P[1][1]), -dd, [0, 0], 0, 0) : pAt(dd); pass.push([x, z, dd < 12 ? 2.8 : dd < streetEnd ? 6 : 10]); }   // under the start gantry's banner, then up over the street
-    const [fx, fz2] = pAt(total), [bx, bz] = pAt(total - 14);
-    marathonStop.flight = { pass, ahead: 20, speed: 26, clear: true, final: { pos: [bx, bz, 5], target: [fx, fz2, 2] } };
-  }
   EVENT_STOPS[e.id] = stops;
 }
 let STOPS = PARK_STOPS;
@@ -435,7 +444,7 @@ function renderCards() {
       <p>يمكن تعديل أيّ منها في <code dir="ltr">assets/js/scene.js</code> (HEIGHTS) عند توفر المناسيب الحقيقية.</p>` : '';
     sec.innerHTML = `<article class="card">
         <div class="card__head">
-          <div><p class="card__kicker">${s.kicker}</p>
+          <div><p class="card__kicker"><span>${s.kicker}</span><span class="card__count" dir="ltr">${String(i + 1).padStart(2, '0')}/${STOPS.length}</span></p>
           ${s.h1 ? `<h1>${s.title}</h1>` : `<h2>${s.title}</h2>`}</div>
           <button type="button" class="card__toggle" data-card-toggle aria-expanded="false">التفاصيل</button>
         </div>
@@ -458,7 +467,6 @@ function renderCards() {
             <button type="button" class="btn btn--icon" data-speed="1" aria-label="أسرع" title="أسرع">+</button>
             <span class="speed" data-speed-out dir="ltr">1×</span>
           </div>
-          <span class="count" dir="ltr">${String(i + 1).padStart(2, '0')} / ${STOPS.length}</span>
           <button type="button" class="btn btn--icon" data-step="1" aria-label="التالي" title="التالي" ${i === STOPS.length - 1 ? 'disabled' : ''}>←</button>
         </div>
         <div class="card__progress"><span style="width:${((i + 1) / STOPS.length) * 100}%"></span></div>
@@ -495,6 +503,7 @@ let api, tilesIn, sceneShown;
 const tilesDone = new Promise((res) => { tilesIn = res; });
 const firstView = new Promise((res) => { sceneShown = res; });   // resolved at the end of this file
 try {
+  if (realLoad) await realLoad;
   api = await createScene(canvas, park, {
     coarse,
     onStage: (at, next, label) => boot.to(40 + at * 48, 40 + next * 48, label),   // building the park: 40 → 88 %
@@ -519,7 +528,7 @@ firstView.then(() => setTimeout(() => guideReady(), 9000));
 const { THREE, camera, controls } = api;
 scRect = api.salesCenter;
 const photoTool = setupPhoto(api, { coarse, sceneName: () => document.querySelector('[data-scene-set].is-on')?.dataset.sceneSet || 'park' });
-addEventListener('keydown', (e) => { if (e.code === 'KeyP' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !guideOpen() && !e.target?.closest?.('textarea, input[type="text"]')) photoTool.take(); });
+addEventListener('keydown', (e) => { if (e.code === 'KeyP' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !guideOpen() && !document.querySelector('dialog[open]') && !e.target?.closest?.('textarea, input[type="text"]')) photoTool.take(); });
 renderCards();
 const soundscape = createSoundscape(api, $('[data-sound]'));
 soundAt = (s) => soundscape.place(s, activeEvent);
@@ -826,9 +835,7 @@ function flyDrone(i) {
   const camCurve = new THREE.CatmullRomCurve3(cs, false, 'centripetal'), tgtCurve = new THREE.CatmullRomCurve3(gs, false, 'catmullrom', 0.5);
   const L = camCurve.getLength(); camCurve.arcLengthDivisions = Math.max(200, Math.ceil(L * 4)); camCurve.updateArcLengths();
   const v0 = drone ? camVel.clone() : new THREE.Vector3();
-  const race = s.zone === 'marathon' ? api.races?.[activeEvent] : null;
-  if (race) race.hold();   // the runners line up and wait for the drone (they go as it reaches the start)
-  drone = { kind: 'fly', race, i, camCurve, tgtCurve, L, s: 0, v: 0, vt: 3, tt: 0, v0, aim: T0.clone(), goal: fin.target.clone(), focus: focus.clone(), cap: f.speed || 0 };
+  drone = { kind: 'fly', i, camCurve, tgtCurve, L, s: 0, v: 0, vt: 3, tt: 0, v0, aim: T0.clone(), goal: fin.target.clone(), focus: focus.clone(), cap: f.speed || 0 };
   if (L < 0.5) return arrive(i);
   document.querySelector(`.stop[data-i="${i}"]`)?.classList.add('is-flying');
   showNotes(s, Infinity);   // the notes appear one by one as the drone comes to them
@@ -884,11 +891,6 @@ function droneMove(dt) {
     let vmax = d.cap || THREE.MathUtils.clamp(3 + 1.8 * h, 5.5, Math.max(26, h * 0.6));   // faster between places (client, 2026-11-29)
     // over a long way in the open it opens up (fast), and the brakes below bring it in slowly to the place
     if (!d.cap && h > 3.5) vmax = Math.max(vmax, Math.min(34, 7 + 0.35 * (d.L - d.s)));
-    if (d.race) {   // the opening run: off they go as the drone reaches the start, and it flies along with the pack first
-      const fromStart = Math.hypot(p.x - MARATHON.start[0], p.z - MARATHON.start[1]);
-      if (!d.raceGo && fromStart < 30) { d.race.go(); d.raceGo = true; d.raceAt = d.s; }
-      if (d.raceGo && d.s - d.raceAt < 60) vmax = Math.min(vmax, 5.2 + Math.max(0, d.s - d.raceAt - 40) * 0.6);   // with the pack for 60 m, then on ahead
-    }
     const look2 = Math.max(10, d.v * 2.5), ahead = d.camCurve.getTangent(d.camCurve.getUtoTmapping(Math.min(1, (d.s + look2) / d.L))), now = d.camCurve.getTangent(t);
     vmax *= 0.35 + 0.65 * THREE.MathUtils.clamp((now.dot(ahead) - 0.5) / 0.5, 0, 1);   // eases off well before a bend
     // and never faster than the bends ahead allow (sideways pull ≤ 2.5 m/s², braking 1.5 m/s² to reach them)
@@ -911,7 +913,7 @@ function droneMove(dt) {
     const t2 = d.camCurve.getUtoTmapping(d.s / d.L), q = d.camCurve.getPoint(t2), look = d.tgtCurve.getPoint(t2);
     q.addScaledVector(d.v0, d.tt * Math.exp(-d.tt / 0.6) * (1 - d.s / d.L));   // whatever it was doing fades out, never stops dead
     q.y = Math.max(q.y, groundY(q.x, q.z) + 1.4);
-    camera.position.copy(q); steerAim(d, look, dt); controls.target.copy(d.aim); api.dirty();
+    camera.position.copy(q); steerAim(d, look, dt); controls.target.copy(d.aim); api.redraw();
     // the notes come up as the drone reaches them
     for (const nt of notes) if (nt.at === Infinity && nt.pos.distanceTo(q) < 24) nt.at = performance.now();
     if (d.s >= d.L - 0.02) arrive(d.i);
@@ -926,7 +928,7 @@ function droneMove(dt) {
     camera.position.copy(d.at).add(fromSph(d.base.r, d.base.az + ang * d.dir, d.base.el));
     steerAim(d, d.goal, dt);   // finishes turning onto the place if the flight ended before the turn did
     controls.target.copy(d.aim);
-    api.dirty();
+    api.redraw();
     if (playing && d.t > d.dwell) { if (d.i + 1 < STOPS.length) goStop(d.i + 1); else setPlaying(false); }
   }
 }
@@ -940,7 +942,7 @@ function takeOver() {
   showButtons();
 }
 ['pointerdown', 'wheel', 'viewer-took-over'].forEach((ev) => canvas.addEventListener(ev, takeOver, { passive: true }));
-addEventListener('keydown', (e) => { if (/^Key[WASDQE]$/.test(e.code) && !e.target?.closest?.('input, textarea, select')) takeOver(); });
+addEventListener('keydown', (e) => { if (/^Key[WASDQE]$/.test(e.code) && !document.querySelector('dialog[open]') && !e.target?.closest?.('input, textarea, select')) takeOver(); });
 function setPlaying(on) { playing = on; if (on) frozen = false; showButtons(); }
 function showButtons() {
   const run = playing && !frozen;   // ❚❚ while the show runs by itself; ▶ otherwise
@@ -959,6 +961,7 @@ function playToggle() {
 }
 
 let current = -1;
+let nearby = null;   // «في هذا المكان» at the foot of the screen (nearby.js), set up once the events are ready
 function goStop(i, { instant = false } = {}) {
   const s = STOPS[i]; if (!s) return;
   current = i;
@@ -982,6 +985,7 @@ function goStop(i, { instant = false } = {}) {
   if (!isExplore()) history.replaceState(null, '', `#${s.id}`);
   soundAt?.(s);
   api.show('route', Boolean(s.route) || layerState?.route === true);
+  nearby?.update();
 }
 function inView(s) {
   const r = s.size / 2, [cx, cz] = s.at;
@@ -1059,7 +1063,7 @@ api.onFrame(() => {
 // or «تشغيل» to let it run by itself. The mouse wheel is free to zoom.
 const observeCards = () => {};
 addEventListener('keydown', (e) => {
-  if (isExplore() || guideOpen() || e.metaKey || e.ctrlKey || e.altKey || e.target?.closest?.('input, select, textarea')) return;
+  if (isExplore() || guideOpen() || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || e.target?.closest?.('input, select, textarea')) return;
   const step = { ArrowLeft: 1, PageDown: 1, ArrowRight: -1, PageUp: -1 }[e.code];
   if (e.code === 'Space' && !e.target?.closest?.('button')) { e.preventDefault(); return playToggle(); }
   if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.code === 'Equal' || e.code === 'NumpadAdd') { speedIx = THREE.MathUtils.clamp(speedIx + (/Minus|Subtract/.test(e.code) ? -1 : 1), 0, SPEEDS.length - 1); return showButtons(); }
@@ -1096,13 +1100,14 @@ function setMode(m) {
   const explore = m === 'explore';
   document.body.classList.toggle('explore', explore);
   document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === m));
-  const tg = $('[data-mode-toggle]'); if (tg) { tg.textContent = explore ? '◂ الجولة' : 'استكشاف حر ▸'; tg.setAttribute('aria-pressed', String(explore)); }
+  const tg = $('[data-mode-toggle]'); if (tg) { tg.innerHTML = explore ? '◂ الجولة' : '<span class="lbl-long">استكشاف حر ▸</span><span class="lbl-short">استكشاف</span>'; tg.setAttribute('aria-pressed', String(explore)); }
   if (explore) { setPlaying(false); drone = null; showNotes({}, 0); document.querySelectorAll('.stop.is-flying').forEach((el) => el.classList.remove('is-flying')); }
   placeVisitors(explore);
   controls.enableZoom = true; controls.enablePan = true;
   touchMode(explore);
   if (!explore) { stopMeasure(); if (current >= 0) goStop(current); }
   else { const inset = cardInset(); api.setOffset(inset.x, inset.y); }
+  nearby?.update();
   api.dirty();
 }
 document.addEventListener('click', (e) => {
@@ -1129,20 +1134,31 @@ canvas.addEventListener('wheel', (e) => {
   if (now > padUntil) return;                                          // a mouse wheel: leave it to the controls (zoom)
   e.preventDefault(); e.stopImmediatePropagation();
   if (api.flying()) api.stopFly();
-  const t = controls.target, off = camera.position.clone().sub(t);
-  if (e.shiftKey) {                                                    // move over the ground
-    const f = t.clone().sub(camera.position).setY(0).normalize(), r = new THREE.Vector3(-f.z, 0, f.x);
-    const k = off.length() * 0.0016, mv = r.multiplyScalar(e.deltaX * k).addScaledVector(f, -e.deltaY * k);
-    camera.position.add(mv); t.add(mv);
-  } else {                                                             // turn round (sideways) and tilt (up / down)
-    const sph = new THREE.Spherical().setFromVector3(off);
-    sph.theta += e.deltaX * 0.0042;
-    sph.phi = THREE.MathUtils.clamp(sph.phi + e.deltaY * 0.0032, 0.08, controls.maxPolarAngle);
-    camera.position.copy(t).add(new THREE.Vector3().setFromSpherical(sph));
-  }
-  api.dirty();
+  // the scroll steps are only collected here; the frame loop below plays them out smoothly. Applied as they come, the
+  // steps (one, two or none in a frame, at uneven times) made the whole view tremble while turning
+  if (e.shiftKey) { pad.mx += e.deltaX; pad.my += e.deltaY; } else { pad.turn += e.deltaX; pad.tilt += e.deltaY; }
+  api.redraw();
   canvas.dispatchEvent(new CustomEvent('viewer-took-over'));
 }, { capture: true, passive: false });
+const pad = { turn: 0, tilt: 0, mx: 0, my: 0 };
+api.beforeFrame((dt) => {
+  if (!pad.turn && !pad.tilt && !pad.mx && !pad.my) return;
+  const k = 1 - Math.exp(-dt / 0.045), take = (key) => { let v = pad[key] * k; if (Math.abs(pad[key] - v) < 0.05) v = pad[key]; pad[key] -= v; return v; };
+  const turn = take('turn'), tilt = take('tilt'), mx = take('mx'), my = take('my');
+  const t = controls.target, off = camera.position.clone().sub(t);
+  if (mx || my) {                                                      // move over the ground
+    const f = t.clone().sub(camera.position).setY(0).normalize(), r = new THREE.Vector3(-f.z, 0, f.x);
+    const kk = off.length() * 0.0016, mv = r.multiplyScalar(mx * kk).addScaledVector(f, -my * kk);
+    camera.position.add(mv); t.add(mv);
+  }
+  if (turn || tilt) {                                                  // turn round (sideways) and tilt (up / down)
+    const sph = new THREE.Spherical().setFromVector3(off);
+    sph.theta += turn * 0.0042;
+    sph.phi = THREE.MathUtils.clamp(sph.phi + tilt * 0.0032, 0.08, controls.maxPolarAngle);
+    camera.position.copy(t).add(new THREE.Vector3().setFromSpherical(sph));
+  }
+  api.redraw();
+});
 
 /* ---------- camera pad: zoom, turn, top / tilted view, back to the scene (smooth, short flights) ---------- */
 document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
@@ -1200,7 +1216,7 @@ async function switchDayNight(which) {
   fade.className = 'stage__fade is-held';
   await painted();                       // let the still and the button show first
   if (mine !== turn) return;             // tapped again meanwhile: the newer tap wins
-  tIn.value = toNight ? 20 : which === 'afternoon' ? afternoonHour() : 12.5; applySun(which);
+  tIn.value = toNight ? 20 : which === 'afternoon' ? afternoonHour() : 14.25; applySun(which);
   api.renderNow();
   await painted();
   if (mine !== turn) return;
@@ -1208,7 +1224,14 @@ async function switchDayNight(which) {
   switching = setTimeout(() => { fade.className = 'stage__fade'; fade.width = fade.height = 0; }, 1100);
 }
 document.querySelectorAll('[data-daynight]').forEach((b) => b.addEventListener('click', () => switchDayNight(b.dataset.daynight)));
-tIn.value = 12.5; applySun('day');   // daytime (high sun, short shadows) is the default view
+// phones: the top bar is one line, so only the current light shows; a tap on it moves on to the next (day → afternoon → night)
+document.querySelector('.modes--dn')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-daynight]'); if (!b || !matchMedia('(max-width: 760px)').matches || !b.classList.contains('is-on')) return;
+  e.stopPropagation();
+  const all = [...document.querySelectorAll('[data-daynight]')];
+  all[(all.indexOf(b) + 1) % all.length].click();
+}, true);
+tIn.value = 14.25; applySun('day');   // daytime is the default view, at the same hour as the Day button (early afternoon: clear sun, readable shadows)
 
 /* ---------- explorer: go to, views ---------- */
 const jump = $('[data-jump]');
@@ -1245,7 +1268,7 @@ const KEYMAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e
 const TYPING = 'textarea, [contenteditable="true"], input:not([type]), input[type="text"], input[type="search"], input[type="number"]';
 addEventListener('keydown', (e) => {
   const k = KEYMAP[e.code];
-  if (!k || guideOpen() || document.querySelector('[data-photo-dialog][open]') || e.metaKey || e.ctrlKey || e.altKey || e.target?.closest?.(TYPING)) return;
+  if (!k || guideOpen() || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || e.target?.closest?.(TYPING)) return;
   if (k.startsWith('arrow') && e.target?.closest?.('input, select')) return;   // a focused slider or list keeps its arrows
   keys.add(k);
   if (k.length === 1) e.preventDefault();                                     // a focused list must not jump to a letter
@@ -1255,11 +1278,9 @@ addEventListener('blur', () => keys.clear());
 // once a choice is made in the panel, hand the keyboard back to the model (arrows included)
 document.addEventListener('change', (e) => { if (e.target.matches('select, input[type="checkbox"]')) e.target.blur(); });
 document.addEventListener('pointerup', (e) => { const el = e.target.closest?.('input[type="range"], [data-tools] button, .navpad button'); if (el) setTimeout(() => el.blur(), 0); });
-let lastT = performance.now();
-(function walk(now) {
-  requestAnimationFrame(walk);
-  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-  if (!keys.size) return;
+// walking runs inside the model's own frame, before it is drawn: the move shows in the same frame, with the same time step
+api.beforeFrame((dt) => {
+  if (!keys.size || dt <= 0) return;
   const ex = isExplore();
   const f = controls.target.clone().sub(camera.position).setY(0).normalize();
   if (f.lengthSq() < 0.5) f.set(0, 0, -1);
@@ -1285,8 +1306,8 @@ let lastT = performance.now();
       camera.position.copy(controls.target).add(off.setLength(d));
     }
   }
-  api.dirty();
-})(performance.now());
+  api.redraw();
+});
 canvas.addEventListener('dblclick', (e) => {
   if (!isExplore() || measuring) return;
   const p = api.groundAt(e.clientX, e.clientY); if (!p) return;
@@ -1422,7 +1443,7 @@ api.addTicker((dt, t) => {
 const eventLayers = {}, lives = {};
 // the walking crowd goes round this event's kids games (their places changed after the walking map was made)
 function kidsClear(walk, e) {
-  const cost = walk.cost.slice(), RADIUS = { maze: [4.1, 3.1], accuracy: [1.7, 1.2], speed: [1.35, 0.85], roundTable: [1.3, 1.3], miniTipi: [0.9, 0.9], tipi: [2.1, 2.1] };
+  const cost = walk.cost.slice(), RADIUS = { maze: [4.1, 3.1], accuracy: [1.7, 1.2], speed: [1.35, 0.85], roundTable: [1.3, 1.3], miniTipi: [0.9, 0.9], tipi: [1.6, 1.6], poufRug: [1.4, 1.1] };
   for (const it of e.items) {
     const half = RADIUS[it.t]; if (!half) continue;
     const a = ['maze', 'accuracy', 'speed'].includes(it.t) ? it.a : 0, c = Math.cos(a), s = Math.sin(a);
@@ -1430,6 +1451,18 @@ function kidsClear(walk, e) {
       const i = Math.floor((it.x + c * u - s * v - walk.x0) * walk.px), j = Math.floor((it.z + s * u + c * v - walk.z0) * walk.px);
       if (i >= 0 && j >= 0 && i < walk.w && j < walk.h) cost[j * walk.w + i] = 0;
     }
+  }
+  for (const it of e.items) {
+    if (it.t !== 'barrier' || !it.open) continue;   // an open ground: its wooden fence closed all round but for its gaps
+    it.pts.forEach((a, k) => {
+      const b = it.pts[(k + 1) % it.pts.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let t = 0; t <= L; t += 0.25) {
+        const x = a[0] + (b[0] - a[0]) * t / L, z = a[1] + (b[1] - a[1]) * t / L;
+        if (it.gaps.some(([gx, gz, gw]) => Math.hypot(x - gx, z - gz) < gw / 2)) continue;
+        const i = Math.floor((x - walk.x0) * walk.px), j = Math.floor((z - walk.z0) * walk.px);
+        if (i >= 0 && j >= 0 && i < walk.w && j < walk.h) cost[j * walk.w + i] = 0;
+      }
+    });
   }
   for (const it of e.items) {
     if (it.t !== 'barrier' || it.open) continue;   // an open ground (the fitness court) is walked into by its gate
@@ -1444,7 +1477,9 @@ function kidsClear(walk, e) {
   return { ...walk, cost };
 }
 let activeEvent = null;
-async function prepareEvent(e) {
+const preparing = {};   // one build per event: a second call while the first is still building waits for it (it built the event twice)
+function prepareEvent(e) { return (preparing[e.id] ||= buildOnce(e)); }
+async function buildOnce(e) {
   if (eventLayers[e.id]) return;
   const built = await buildEvent(api, e);
   eventLayers[e.id] = built.group;
@@ -1460,6 +1495,7 @@ async function setScene(which, { stop = 0, instant = false } = {}) {
     if (mine !== sceneTurn) return;
   }
   activeEvent = e ? e.id : null;
+  inspect?.clear();
   setObstacles(activeEvent);
   document.querySelectorAll('[data-scene-set]').forEach((b) => b.classList.toggle('is-on', b.dataset.sceneSet === (e ? e.id : 'park')));
   STOPS = e ? EVENT_STOPS[e.id] : PARK_STOPS;
@@ -1479,7 +1515,15 @@ async function setScene(which, { stop = 0, instant = false } = {}) {
 }
 document.querySelectorAll('[data-scene-set]').forEach((b) => b.addEventListener('click', () => { if (isExplore()) setMode('tour'); setScene(b.dataset.sceneSet); }));
 
-if (new URLSearchParams(location.search).has('debug')) window.__park = { api, lives, eventLayers, setScene, traffic, VIEW, goStop, stops: () => STOPS, drone: () => drone, step: (dt) => droneTick(dt), playToggle, shot, MARATHON };   // for testing
+// click an event item: its pictures, full size and how many (inspect.js, catalog.js)
+const inspect = setupInspect({
+  api, canvas,
+  current: () => ({ ev: EVENTS.find((x) => x.id === activeEvent) || null, group: activeEvent && layerState.event !== false ? eventLayers[activeEvent] : null }),
+  busy: () => measuring || photoTool.isOpen(),
+});
+nearby = setupNearby({ api, inspect, current: () => ({ ev: EVENTS.find((x) => x.id === activeEvent) || null, group: activeEvent && layerState.event !== false ? eventLayers[activeEvent] : null }),
+  stops: () => STOPS, stopIndex: () => current, isExplore, goStop: (i) => { if (isExplore()) setMode('tour'); setPlaying(false); goStop(i); } });
+if (new URLSearchParams(location.search).has('debug')) window.__park = { api, lives, eventLayers, setScene, traffic, VIEW, goStop, stops: () => STOPS, drone: () => drone, step: (dt) => droneTick(dt), playToggle, shot, inspect, nearby, EVENTS };   // for testing
 const hash = location.hash.slice(1);
 const evHit = EVENTS.find((e) => hash === e.id || EVENT_STOPS[e.id].some((s) => s.id === hash));
 // both events are built while the page loads, so switching later is instant

@@ -9,6 +9,10 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
   const X = (u) => camp.x + u, Z = (v) => camp.z + v;
   const up = (u, v) => ground(X(u), Z(v));
   const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+  // every piece of the camp on its own, for the click-to-inspect panel and the bill of quantities (event3d.js turns
+  // these into sheet records): world centre, turn (rotation.y), width (local x), depth (local z), height
+  const pieces = camp.pieces = [];
+  const piece = (t, x, z, rot, w, d, h, extra = {}) => pieces.push({ t, x, z, rot, w, d, h, ...extra });
 
   /* ---------- cloth: sadu weaving, black goat-hair, canvas ---------- */
   const texture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
@@ -30,10 +34,10 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
     [[40, '#d8c9a8', 5], [52, '#8f1d1c', 12], [68, '#d8c9a8', 3], [186, '#d8c9a8', 3], [194, '#8f1d1c', 10], [208, '#d8c9a8', 5]].forEach(([y, c, h]) => { x.fillStyle = c; x.fillRect(0, y, w, h); });
   });
   const cloth = (map, k, extra = {}) => glow(std('#ffffff', { map, emissive: '#ffb878', emissiveMap: map, roughness: 0.95, ...extra }), k);
-  const rugMat = cloth(sadu, 0.32), cushionMat = cloth(sadu, 0.3), tentMat = cloth(hair, 0.5, { side: THREE.DoubleSide });
+  const rugMat = cloth(sadu, 0.32), cushionMat = cloth(sadu, 0.3), tentMat = cloth(hair, 0.12, { side: THREE.DoubleSide });
   const deep = glow(std('#5a1514', { emissive: '#7a3018', roughness: 0.95 }), 0.35);
   const wood = std('#6e4a2a', { roughness: 0.85 }), brass = std('#c9a24c', { metalness: 0.75, roughness: 0.3 }), stone = std('#8d8274', { roughness: 1, flatShading: true });
-  const canvasMat = glow(std('#eee3cb', { emissive: '#ffc27a', roughness: 0.95, side: THREE.DoubleSide }), 0.42);
+  const canvasMat = std('#e6dcc6', { roughness: 0.95, side: THREE.DoubleSide });   // plain canvas: lit by the lamps, not glowing (client, 2026-12-04)
   const glass = glow(std('#fff0cc', { emissive: '#ffb458' }), 3.2);
 
   // a cloth laid over the ground: w x d, centred at (u, v), turned by rot
@@ -50,6 +54,7 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
   };
   const lantern = (x, z, big = 1) => {
     const o = at(x, z, rnd() * 3);
+    piece('lantern', x, z, 0, 0.22 * big, 0.22 * big, 0.04 + 0.42 * big, { big });
     mesh(box(0.2 * big, 0.04, 0.2 * big), brass, o, false);
     mesh(new THREE.CylinderGeometry(0.075 * big, 0.075 * big, 0.22 * big, 6).translate(0, 0.04 + 0.11 * big, 0), glass, o, false);
     for (let k = 0; k < 6; k++) mesh(box(0.012, 0.22 * big, 0.012, Math.cos(k * 1.047) * 0.082 * big, 0.04, Math.sin(k * 1.047) * 0.082 * big), brass, o, false);
@@ -78,6 +83,7 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
   /* ---------- the fire, in a stone fire-pit table (client's picture): nothing burns on the grass ---------- */
   const fire = [0, 0.4];
   const pit = at(X(fire[0]), Z(fire[1]), Math.PI / 4);
+  piece('firePit', X(fire[0]), Z(fire[1]), Math.PI / 4, 1.5, 1.5, 0.68);
   {
     const concrete = texture(256, 256, (x, w) => {
       x.fillStyle = '#a9a7a2'; x.fillRect(0, 0, w, w);
@@ -109,6 +115,7 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
     const cx = X(u), cz = Z(v), dx = X(fire[0]) - cx, dz = Z(fire[1]) - cz, d = Math.hypot(dx, dz), f = [dx / d, dz / d], s = [-f[1], f[0]];
     const p = (side, ahead) => [cx + s[0] * side + f[0] * ahead, cz + s[1] * side + f[1] * ahead];
     const rot = Math.atan2(dx, dz);
+    piece('campMajlis', cx, cz, rot, 3.9, 3.3, 0.64, { n: n + 1 });
     lay(u, v, 3.9, 3.3, rot, rugMat, 0.035);
     cushions(p(-1.6, -1.25), p(1.6, -1.25), p(0, 0));
     cushions(p(-1.62, -0.92), p(-1.62, 0.75), p(0, 0));
@@ -137,6 +144,7 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
   /* ---------- the black-hair tent at the back, open to the fire ---------- */
   {
     const posts = [-4.6, -1.55, 1.55, 4.6], rows = [[-9.3, 1.25], [-7.0, 2.75], [-4.9, 2.25]];   // [v, height]
+    piece('hairTent', X(0), Z(-7.1), 0, 9.2, 4.4, 2.75);
     const surface = (cols, rowsAt, sag) => {
       const pos = [], uv = [], idx = [], nu = cols.length;
       rowsAt.forEach(([v, h], j) => cols.forEach(([u, isPost], i) => { const y = up(u, v) + h - (isPost ? 0 : sag); pos.push(X(u), y, Z(v)); uv.push(u / 2.2, j * 0.9); }));
@@ -166,6 +174,7 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
   /* ---------- two small canvas tents ---------- */
   for (const [u, v] of [[-11.4, -6.3], [11.0, -6.6]]) {
     const o = at(X(u), Z(v), face(X(u), Z(v), X(fire[0]), Z(fire[1])));
+    piece('bellTent', X(u), Z(v), o.rotation.y, 3.56, 3.56, 2.72);
     mesh(new THREE.CylinderGeometry(1.65, 1.7, 0.85, 18, 1, true, 0.42, Math.PI * 2 - 0.84).translate(0, 0.42, 0), canvasMat, o);
     mesh(new THREE.ConeGeometry(1.78, 1.55, 18, 1, true, 0.36, Math.PI * 2 - 0.72).translate(0, 1.62, 0), canvasMat, o);
     mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.65, 6).translate(0, 1.32, 0), wood, o);
@@ -173,12 +182,13 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
     mesh(new THREE.CircleGeometry(1.55, 24).rotateX(-Math.PI / 2).translate(0, 0.06, 0), rugMat, o, false);
     mesh(box(1.5, 0.16, 0.55, 0, 0.05, -0.85), cushionMat, o);
     lantern(X(u) + Math.sin(o.rotation.y) * 1.9 + 0.5, Z(v) + Math.cos(o.rotation.y) * 1.9, 1.4);
-    pools([[X(u), Z(v), 2.8]], '#ffc684', 0.6);
+    pools([[X(u), Z(v), 2.4]], '#ffc684', 0.35);
   }
 
   /* ---------- the coffee corner and its server ---------- */
   {
     const o = at(X(4.0), Z(-3.1), -0.7);
+    piece('coffeeBar', X(4.0), Z(-3.1), -0.7, 1.62, 0.72, 1.01);
     mesh(box(1.5, 0.62, 0.6), wood, o); mesh(box(1.62, 0.05, 0.72, 0, 0.62, 0), std('#a8794c'), o);
     for (let k = 0; k < 3; k++) dallah(o, -0.52 + k * 0.34, 0.67, -0.1);
     for (let k = 0; k < 8; k++) mesh(new THREE.CylinderGeometry(0.03, 0.022, 0.05, 10).translate(-0.42 + k * 0.095, 0.695, 0.2), M.white, o, false);
@@ -194,6 +204,8 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
   const pot = new THREE.Group(); g.add(pot); dallah(pot, 0, 0, 0);
 
   /* ---------- the way in: a wooden sign over it, lanterns along the path, an organizer to welcome ---------- */
+  piece('campSign', X(0), Z(10.0), 0, 4.1, 0.22, 3.0);
+  piece('campPath', X(0), Z(5.9), 0, 1.7, 7.9, 0.02);
   for (const u of [-1.9, 1.9]) { const o = at(X(u), Z(10.0), 0); mesh(new THREE.CylinderGeometry(0.09, 0.11, 3.0, 10).translate(0, 1.5, 0), wood, o); lantern(X(u * 1.28), Z(10.15), 1.7); }
   {
     const y = Math.max(up(-1.9, 10), up(1.9, 10)), name = sign('الجلسة العربية', { sub: 'قهوة وسمر تحت النجوم', aspect: 4.4, wood: true });
@@ -210,7 +222,7 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
   const west = [128, 158, 190, 216, 252].map((deg) => [0.5 + Math.cos(deg * Math.PI / 180) * 12.7, -0.6 + Math.sin(deg * Math.PI / 180) * 9.9]);
   const ring = [...west, ...poles, [1.9, 10.0], [-1.9, 10.0], west[0]];
   const tops = ring.map(([u, v]) => new THREE.Vector3(X(u), up(u, v) + (v > 9.9 && Math.abs(u) < 2 ? 2.95 : 3.35), Z(v)));
-  for (const [u, v] of [...west, ...poles]) { const o = at(X(u), Z(v), 0); mesh(new THREE.CylinderGeometry(0.055, 0.075, 3.4, 8).translate(0, 1.7, 0), wood, o); }
+  for (const [u, v] of [...west, ...poles]) { piece('lightPole', X(u), Z(v), 0, 0.15, 0.15, 3.4); const o = at(X(u), Z(v), 0); mesh(new THREE.CylinderGeometry(0.055, 0.075, 3.4, 8).translate(0, 1.7, 0), wood, o); }
   const strings = [];
   for (let k = 0; k < tops.length - 1; k++) if (!(Math.abs(tops[k].x - X(1.9)) < 0.1 && Math.abs(tops[k + 1].x - X(-1.9)) < 0.1)) strings.push([tops[k], tops[k + 1]]);
   const tentTop = (u) => new THREE.Vector3(X(u), up(u, -4.9) + 2.3, Z(-4.9));
@@ -222,10 +234,11 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
     wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 2, 0.008, 4, false));
   }
   mesh(mergeGeometries(wires), M.black, g, false);
+  camp.lights = { bulbs: bulbs.length, length: strings.reduce((n, [a, b]) => n + a.distanceTo(b) * 1.03, 0), runs: strings.length };
   const lamps = new THREE.InstancedMesh(bulbGeo, bulbMat, bulbs.length), m4 = new THREE.Matrix4();
   bulbs.forEach((p, k) => lamps.setMatrixAt(k, m4.makeScale(0.8, 0.95, 0.8).setPosition(p)));
   g.add(lamps);
-  pools([[X(fire[0]), Z(fire[1]), 5.8]], '#ff9a48', 0.8);
+  pools([[X(fire[0]), Z(fire[1]), 5.8]], '#ff9a48', 0.45);
   pools([...west, ...poles].map(([u, v]) => [X(u), Z(v), 2.2]), '#ffd49a', 0.34);
 
   // the walking visitors pass by outside: the camp keeps its quiet
@@ -233,7 +246,7 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
 
   const crowd = makePeople(THREE, { mergeGeometries, rnd, tmp, ground, lite }, list);
   g.add(crowd);
-  const pose = crowd.userData.pose;
+  const pose = crowd.userData.pose, real = !!crowd.userData.real && !!crowd.userData.has?.('tray');
   const pulse = (k, from, to) => Math.max(0, Math.min(1, Math.min(k - from, to - k) * 2.4));
   return (t) => {
     // quiet talk: in each majlis one speaks at a time, the others listen, hands resting
@@ -247,11 +260,11 @@ export function buildCamp({ THREE, g, at, mesh, box, std, sign, M, glow, pools, 
     while (left > legs[a].stay + legs[a].walk) { left -= legs[a].stay + legs[a].walk; a++; }
     const from = round[a], to = round[(a + 1) % round.length];
     let u = from[0], v = from[1], heading;
-    if (left < legs[a].stay) { heading = face(u, v, ...from[2]); pose(server, X(u), 0, Z(v), heading, 0, 1, 'carry'); }
+    if (left < legs[a].stay) { heading = face(u, v, ...from[2]); pose(server, X(u), 0, Z(v), heading, 0, 1, real ? 'tray' : 'carry'); }
     else {
       const f = (left - legs[a].stay) / legs[a].walk, walked = f * legs[a].walk * 0.62;
       u += (to[0] - u) * f; v += (to[1] - v) * f; heading = face(from[0], from[1], to[0], to[1]);
-      pose(server, X(u), 0, Z(v), heading, walked / (0.62 * 0.72) * Math.PI, 0.72, 'carry');
+      pose(server, X(u), 0, Z(v), heading, walked / (0.62 * 0.72) * Math.PI, 0.72, real ? 'gocarry' : 'carry');
     }
     pot.position.set(X(u) + Math.sin(heading) * 0.42, up(u, v) + 1.08, Z(v) + Math.cos(heading) * 0.42); pot.rotation.y = heading - Math.PI / 2;
     const k = t % 9, welcome = k < 3.4 ? 0.75 * pulse(k, 0.2, 3.3) : 0, way = k > 4.6 && k < 7 ? pulse(k, 4.7, 6.9) : 0;

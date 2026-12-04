@@ -19,34 +19,59 @@ export function buildSportsDesks({ THREE, g, items, at, mesh, box, std, sign, M,
   const roles = [];
   for (const it of items) {
     const o = at(it.x, it.z, it.a);   // local +z faces the people arriving
-    if (it.t === 'regDesk' || it.t === 'refTable') {
-      const ref = it.t === 'refTable', w = ref ? 2.2 : 1.8;
-      const board = sign(ref ? 'طاولة التحكيم' : 'التنظيم والتسجيل', { sub: it.sport, aspect: w / 0.62 });
-      mesh(box(w, 0.74, 0.7), [cloth, cloth, cloth, cloth, board, cloth], o);
-      mesh(box(w + 0.1, 0.045, 0.8, 0, 0.74, 0), M.white, o);
-      for (const [u, v] of [[-0.55, -0.05], [0.5, -0.08]]) {
-        mesh(box(0.34, 0.016, 0.24, u, 0.787, v), laptop, o);
-        const lid = mesh(box(0.34, 0.23, 0.012, 0, 0, 0), laptop, o); lid.position.set(u, 0.795, v + 0.13); lid.rotation.x = 0.28;
+    if (it.t === 'regDesk' && it.noDesk) {
+      // registration with no desk: one organizer at the way in writes the players' names (her list in hand), the next one
+      // in front of her
+      roles.push({ kind: 'clerk', i: add(o, 0, 0, it.clerk || 'orgM', 0), beat: 1.1 });
+      roles.push({ kind: 'guest', i: add(o, 0.05, 0.85, (it.waiting || ['thobe'])[0], Math.PI), beat: 0 });
+    } else if (it.t === 'regDesk') {
+      // registration: a small desk for one organizer, beside the zone's arch (client, 2026-12-04: «اجعل اماكن التسجيل اصغر
+      // ولموظف واحده وضعه دائما بجانب البوابة»), no canopy; two players wait their turn in front of it
+      const w = 1.1, board = sign('التسجيل', { sub: it.sport, aspect: w / 0.62 });
+      mesh(box(w, 0.74, 0.55), [cloth, cloth, cloth, cloth, board, cloth], o);
+      mesh(box(w + 0.08, 0.04, 0.63, 0, 0.74, 0), M.white, o);
+      mesh(box(0.34, 0.016, 0.24, -0.2, 0.78, -0.05), laptop, o);
+      const lid = mesh(box(0.34, 0.23, 0.012, 0, 0, 0), laptop, o); lid.position.set(-0.2, 0.788, 0.08); lid.rotation.x = 0.28;   // hinged on the far side, its screen to the organizer
+      mesh(box(0.21, 0.008, 0.3, 0.28, 0.78, 0.05), paper, o);
+      roles.push({ kind: 'clerk', i: add(o, 0, -0.6, it.clerk || 'orgM', 0), beat: 1.1 });
+      [[-0.1, 0.75], [0.05, 1.55]].forEach(([u, v], n) => roles.push({ kind: 'waiting', i: it.waiting ? add(o, u, v, it.waiting[n % it.waiting.length], Math.PI) : add(o, u, v, 'player', Math.PI, 0, BIBS[it.team || 'green'], n + 3), beat: n * 1.7 }));
+    } else if (it.t === 'refTable') {
+      // the officials' table (client 2026-12-04 «نظم وحسن طاولات الحكام»): bar height (1.10 m) so the officials, seated on
+      // high stools, see over the 1.2 m court wraps; a dressed front and sides with the name, open at the back for the
+      // knees; two laptops, the score sheets, a whistle and a bell; a scoreboard on two posts for each court it serves.
+      // With reg (football: «يمكن استخدام طاولة التحكيم والتسجيل لتكون نفس الطاولة») it is the registration desk too,
+      // and the next players wait at its end
+      const w = 2.4, d = 0.75, H = 1.1, seats = it.seats || 2;
+      const front = sign(it.reg ? 'التسجيل والتحكيم' : 'طاولة التحكيم', { sub: it.sport, aspect: w / (H - 0.06) });
+      mesh(box(w, H - 0.06, 0.02, 0, 0, d / 2 - 0.01), [cloth, cloth, cloth, cloth, front, cloth], o);
+      [-1, 1].forEach((sx) => mesh(box(0.02, H - 0.06, d, sx * (w / 2 - 0.01), 0, 0), cloth, o));
+      [-1, 1].forEach((sx) => mesh(box(0.04, H - 0.06, 0.04, sx * (w / 2 - 0.1), 0, -d / 2 + 0.1), M.metal, o));   // the back legs
+      mesh(box(w + 0.06, 0.04, d + 0.06, 0, H - 0.06, 0), M.white, o);
+      const top = H - 0.02;
+      for (const u of (seats > 1 ? [-0.55, 0.55] : [0])) {
+        mesh(box(0.34, 0.016, 0.24, u, top, -0.05), laptop, o);
+        const lid = mesh(box(0.34, 0.23, 0.012, 0, 0, 0), laptop, o); lid.position.set(u, top + 0.008, 0.08); lid.rotation.x = 0.28;   // screen to the official
+        mesh(box(0.21, 0.008, 0.3, u + (u < 0 ? 0.32 : -0.32), top, -0.12), paper, o);
       }
-      mesh(box(0.21, 0.008, 0.3, 0.02, 0.787, 0.1), paper, o);
-      // a small canopy over the desk
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.3, 8).translate(sx * (w / 2 + 0.25), 1.15, sz * 0.85 - 0.35), M.metal, o);
-      mesh(box(w + 0.7, 0.1, 1.9, 0, 2.3, -0.35), cloth, o);
-      const title = sign(ref ? 'لجنة التحكيم' : 'سجّل فريقك هنا', { sub: it.sport, aspect: (w + 0.7) / 0.34 });
-      mesh(box(w + 0.72, 0.34, 0.06, 0, 2.02, 0.6), [cloth, cloth, cloth, cloth, title, title], o);
-      if (ref) {
-        // the score board at the end of the table
-        const score = sign(it.score || '0 : 0', { sub: 'النتيجة', aspect: 1.5 });
-        mesh(box(0.08, 1.15, 0.08, w / 2 + 0.55, 0, 0.15), M.black, o);
-        mesh(box(0.9, 0.6, 0.08, w / 2 + 0.55, 1.15, 0.15), [M.black, M.black, M.black, M.black, score, score], o);
-        roles.push({ kind: 'judge', i: add(o, -0.5, -0.62, 'ref', 0), beat: 0.4 });
-        roles.push({ kind: 'judge', i: add(o, 0.5, -0.62, 'ref', 0), beat: 2.9 });
-      } else {
-        roles.push({ kind: 'clerk', i: add(o, -0.45, -0.62, it.clerk || 'orgM', 0), beat: 1.1 });
-        roles.push({ kind: 'clerk', i: add(o, 0.45, -0.62, it.clerk || 'orgM', 0), beat: 3.6 });
-        // the next team waiting to be written in, one behind the other in front of the desk
-        [[-0.35, 0.85], [-0.2, 1.65], [0.05, 2.45], [-0.15, 3.25]].forEach(([u, v], n) => roles.push({ kind: 'waiting', i: it.waiting ? add(o, u, v, it.waiting[n % it.waiting.length], Math.PI) : add(o, u, v, 'player', Math.PI, 0, BIBS[it.team || 'green'], n + 1), beat: n * 1.7 }));
+      mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.05, 14).translate(0, top + 0.025, 0.2), M.metal, o);   // the bell
+      // the officials' high stools: seat 0.80 m, footrest ring at 0.30 m
+      const stoolY = 0.8, lift = stoolY - 0.49;
+      for (let k = 0; k < seats; k++) {
+        const u = seats > 1 ? (k ? 0.55 : -0.55) : 0, lz = -(d / 2 + 0.47);
+        for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) mesh(new THREE.CylinderGeometry(0.013, 0.016, stoolY, 6).translate(u + sx * 0.15, stoolY / 2, lz + sz * 0.15), M.metal, o, false);
+        mesh(new THREE.TorusGeometry(0.2, 0.012, 6, 20).rotateX(Math.PI / 2).translate(u, 0.3, lz), M.metal, o, false);
+        mesh(new THREE.CylinderGeometry(0.2, 0.19, 0.05, 20).translate(u, stoolY - 0.025, lz), M.black, o);
+        roles.push({ kind: 'judge', i: add(o, u, lz + 0.06, 'sitM', 0, -0.32 + lift), beat: k * 2.5 + 0.4 });
       }
+      // scoreboards: [lx, lz, face, title, score]; one at the table's end when none are given
+      for (const [bx, bz, face, title, score] of it.boards || [[w / 2 + 0.6, -0.1, 0, 'النتيجة', it.score || '0 : 0']]) {
+        const bo = new THREE.Group(); bo.position.set(bx, 0, bz); bo.rotation.y = face; o.add(bo);
+        const face2 = sign(score, { sub: title, aspect: 1.3 / 0.85 });
+        [-1, 1].forEach((sx) => mesh(box(0.06, 1.3, 0.06, sx * 0.55, 0, 0), M.black, bo));
+        mesh(box(0.5, 0.03, 0.5, 0, 0, 0), M.black, bo);                                   // weighted base plate
+        mesh(box(1.3, 0.85, 0.08, 0, 1.3, 0), [M.black, M.black, M.black, M.black, face2, face2], bo);
+      }
+      if (it.reg) [[-(w / 2 + 0.55), 0.45], [-(w / 2 + 1.25), 0.6]].forEach(([u, v], n) => roles.push({ kind: 'waiting', i: add(o, u, v, 'player', Math.PI / 2, 0, BIBS[it.team || 'green'], n + 3), beat: n * 1.7 }));
     } else if (it.t === 'refStand') {
       // the umpire's high stand at the net
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.CylinderGeometry(0.028, 0.034, 1.25, 8).translate(sx * 0.34, 0.625, sz * 0.34), M.metal, o);
@@ -68,14 +93,20 @@ export function buildSportsDesks({ THREE, g, items, at, mesh, box, std, sign, M,
   const crowd = makePeople(THREE, { mergeGeometries, rnd, tmp, ground, lite }, list);
   g.add(crowd);
   const pulse = (t, every, from, to) => { const k = t % every; return Math.max(0, Math.min(1, Math.min(k - from, to - k) * 2.5)); };
+  const real = !!crowd.userData.real && !!crowd.userData.has?.('stretch');
   return (t) => {
     for (const role of roles) {
       const a = actors[role.i], u = t + role.beat * 2;
       let mode = 'talk', amount = 0, turn = Math.sin(u * 0.5) * 0.14;
       if (role.kind === 'umpire') { mode = 'point'; amount = pulse(u, 6.5, 4.4, 5.8); turn = Math.sin(t * 1.5) * 0.55; }
       else if (role.kind === 'judge') { amount = pulse(u, 9, 1, 3.6); turn = Math.sin(u * 0.7) * 0.4; }
-      else if (role.kind === 'clerk') amount = pulse(u, 7, 0.6, 3.8);
-      else { amount = pulse(u, 11, 6, 8.5) * 0.8; turn = Math.sin(u * 0.45) * 0.35; }
+      else if (role.kind === 'guest') { amount = pulse(u + 3.5, 7, 0.6, 3.8) * 0.7; turn = 0; if (real && amount === 0) { mode = u % 14 > 9 ? 'nod' : 'still'; amount = mode === 'nod' ? 1 : 0; } }   // answers her, nods
+      else if (role.kind === 'clerk') { amount = pulse(u, 7, 0.6, 3.8); if (real && amount === 0 && u % 14 > 7) { mode = 'docs'; amount = 1; } }   // checks the list between players
+      else {
+        amount = pulse(u, 11, 6, 8.5) * 0.8; turn = Math.sin(u * 0.45) * 0.35;
+        // the players waiting their turn keep warm: arms stretched, a leg shaken loose
+        if (real && amount === 0) { const k = (u + role.beat * 5) % 30; if (k < 6) { mode = 'stretch'; amount = 1; } else if (k > 15 && k < 19.5) { mode = 'shake'; amount = 1; } else mode = 'still'; }
+      }
       crowd.userData.pose(role.i, a.x, a.y0, a.z, a.r + turn, u * 6, amount, mode);
     }
     crowd.userData.commit();

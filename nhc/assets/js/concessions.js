@@ -94,7 +94,7 @@ export function buildConcessions({ THREE, g, at, mesh, box, std, sign, M, glow, 
 
   const crowd = makePeople(THREE, { mergeGeometries, rnd, tmp, ground, lite }, list);
   g.add(crowd);
-  const pose = crowd.userData.pose;
+  const pose = crowd.userData.pose, real = !!crowd.userData.real && !!crowd.userData.has?.('tray');
   const pulse = (k, from, to) => Math.max(0, Math.min(1, Math.min(k - from, to - k) * 2.8));
   let last = null;
   return (t) => {
@@ -124,8 +124,8 @@ export function buildConcessions({ THREE, g, at, mesh, box, std, sign, M, glow, 
       // walking: along the way; stopped: turned to the guests — the seats for the one at the front, the rugs for the other
       const want = walking ? face(a[0], a[1], b[0], b[1]) + (w.dir < 0 ? Math.PI : 0) : w === roam[0] ? face(cx, cz, x, z) : face(x, z, stage.x, stage.z);
       w.heading += Math.max(-4 * dt, Math.min(4 * dt, Math.atan2(Math.sin(want - w.heading), Math.cos(want - w.heading))));
-      if (walking) { w.phase += moved / (0.62 * 0.8) * Math.PI; pose(w.i, x, 0, z, w.heading, w.phase, 0.8, 'carry'); }
-      else pose(w.i, x, 0, z, w.heading, 0, 1, 'carry');
+      if (walking) { w.phase += moved / (0.62 * 0.8) * Math.PI; pose(w.i, x, 0, z, w.heading, w.phase, 0.8, real ? 'gocarry' : 'carry'); }
+      else pose(w.i, x, 0, z, w.heading, 0, 1, real ? 'tray' : 'carry');
       w.tray.position.set(x + Math.sin(w.heading) * 0.42, ground(x, z) + 1.13, z + Math.cos(w.heading) * 0.42);
       w.tray.rotation.y = w.heading;
     }

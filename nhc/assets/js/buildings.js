@@ -4,7 +4,7 @@
 // parapets with copings, roof equipment, and boundary walls with dark gates along each drawn plot.
 // Each villa sits on its footprint from the PDF; the front faces the park. Everything merges into a few meshes.
 export function buildVillas(THREE, ctx) {
-  const { park, rnd, mergeGeometries, glow, orientedRect, lowY, aniso } = ctx;
+  const { park, rnd, mergeGeometries, glow, orientedRect, lowY, aniso, coarse } = ctx;
   const group = new THREE.Group();
   const V3 = THREE.Vector3;
 
@@ -52,7 +52,27 @@ export function buildVillas(THREE, ctx) {
     lamp: glow(new THREE.MeshStandardMaterial({ color: '#f2eadc', emissive: '#ffd9a0' }), 3),
     equip: new THREE.MeshStandardMaterial({ color: '#c9c9c4', roughness: 0.6, metalness: 0.3 }),
   };
-  const parts = Object.fromEntries(Object.keys(M).map((k) => [k, []]));
+
+  // desktop: the painted grain gives way to a photographed render (CC0, assets/tex/LICENSE.txt), made neutral grey at the
+  // canvas's brightness so the per-wall vertex tint still sets the colour, plus its relief as a normal map
+  if (!coarse) {
+    const L = new THREE.TextureLoader();
+    L.load('assets/tex/stucco_col.jpg?v=1', (t) => {
+      const im = t.image, c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      const img = x.getImageData(0, 0, c.width, c.height), d = img.data; let sum = 0;
+      for (let k = 0; k < d.length; k += 4) sum += d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11;
+      const mean = sum / (d.length / 4), gain = 228 / mean;
+      for (let k = 0; k < d.length; k += 4) { const l = d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11, v = Math.min(255, 228 + (l - mean) * gain * 1.4); d[k] = d[k + 1] = d[k + 2] = v; }
+      x.putImageData(img, 0, 0);
+      const ct = new THREE.CanvasTexture(c); ct.colorSpace = THREE.SRGBColorSpace; ct.wrapS = ct.wrapT = THREE.RepeatWrapping; ct.anisotropy = aniso;
+      M.wall.map = ct; M.wall.needsUpdate = true;
+    });
+    L.load('assets/tex/stucco_nor.jpg?v=1', (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso;
+      M.wall.normalMap = t; M.wall.normalScale.set(0.8, 0.8); M.wall.needsUpdate = true;
+    });
+  }  const parts = Object.fromEntries(Object.keys(M).map((k) => [k, []]));
 
   // a box in local villa space; uv in metres (stucco repeats every 2.5 m), vertex colour = wall tint
   const tint = new THREE.Color();

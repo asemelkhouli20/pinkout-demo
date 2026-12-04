@@ -3,11 +3,14 @@
 // north of them. The painted ground and its surface map are corrected as they load, so grass looks and behaves like
 // grass; the court, the strip south of it and the track's real way are then built over this (fitness-court.js).
 
-import { OLD_TRACK } from './fitness-court.js?v=11';
+import { OLD_TRACK, TRACK_LAWN, TRACK_LAWN_RIM } from './fitness-court.js?v=32';
 
 const DRAWN = { x0: -67.5, x1: -13.5, z0: -99, z1: -70.5 };   // the area the drawing paints as rubber
-const AREA = { x0: -74, x1: -13.5, z0: -102, z1: -57 };       // everything that is repainted
-const LAWN = 7, PAVERS = 2, RUBBER = 11, DOTS = 12;
+const AREA = { x0: -74, x1: -10, z0: -102, z1: -57 };       // everything that is repainted
+const LAWN = 7, PAVERS = 2, RUBBER = 11, DOTS = 12, PEBBLES = 6, PLAZA = 15, KERB_LINE = 17;
+const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[i], [bx, bz] = P[j]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
+const box = (P) => { const xs = P.map((p) => p[0]), zs = P.map((p) => p[1]); return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]; };
+const RIM_BOX = box(TRACK_LAWN_RIM);
 
 const toOldTrack = (x, z) => { let m = 1e9; for (let i = 1; i < OLD_TRACK.length; i++) { const [ax, az] = OLD_TRACK[i - 1], [bx, bz] = OLD_TRACK[i], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); m = Math.min(m, Math.hypot(ax + dx * t - x, az + dz * t - z)); } return m; };
 
@@ -30,9 +33,20 @@ export function fixGround(colour, ids, x0, z0, w, d) {
   const isTrack = (r, g, b) => r > 70 && r > g + 22 && r > b + 22;
   const noise = (i, j) => { const n = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return n - Math.floor(n); };
   const toId = new Map();
+  // the surface ids under the colour picture, for the lawn that replaces the gravel band north of the track
+  const idData = idc ? idc.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, idc.width, idc.height).data : null;
+  const idAt = (i, j) => (idData ? idData[(Math.floor((j + 0.5) * idc.height / out.height) * idc.width + Math.floor((i + 0.5) * idc.width / out.width)) * 4] : -1);
+  const toTrackLawn = (x, z, i, j) => {
+    if (x < RIM_BOX[0] || x > RIM_BOX[1] || z < RIM_BOX[2] || z > RIM_BOX[3] || !inPoly(TRACK_LAWN_RIM, x, z)) return false;
+    if (inPoly(TRACK_LAWN, x, z)) return true;
+    const id = idAt(i, j); return id === PEBBLES || id === PLAZA || id === KERB_LINE;   // the drawn rims just outside it
+  };
   paint(out, (p, k, x, z, i, j) => {
     const r = p[k], g = p[k + 1], b = p[k + 2];
-    if (x > DRAWN.x0 && x < DRAWN.x1 && z > DRAWN.z0 && z < DRAWN.z1 && isRubber(r, g, b) && !(z < -97.6 && toOldTrack(x, z) < 2.2)) {   // lawn
+    if (toTrackLawn(x, z, i, j)) {
+      const m = 0.9 + 0.2 * noise(i >> 1, j >> 1) + 0.05 * noise(i >> 4, j >> 4);
+      p[k] = 78 * m; p[k + 1] = 136 * m; p[k + 2] = 45 * m; toId.set(j * out.width + i, LAWN);
+    } else if (x > DRAWN.x0 && x < DRAWN.x1 && z > DRAWN.z0 && z < DRAWN.z1 && isRubber(r, g, b) && !(z < -97.6 && toOldTrack(x, z) < 2.2)) {   // lawn
       const m = 0.9 + 0.2 * noise(i >> 1, j >> 1) + 0.05 * noise(i >> 4, j >> 4);
       p[k] = 78 * m; p[k + 1] = 136 * m; p[k + 2] = 45 * m; toId.set(j * out.width + i, LAWN);
     } else if (toOldTrack(x, z) < 2.3 && (isTrack(r, g, b) || (toOldTrack(x, z) < 1.5 && r > 150 && r > b + 8))) {   // the track that is not there: paving

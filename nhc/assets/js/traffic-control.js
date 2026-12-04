@@ -46,6 +46,25 @@ export function buildTrafficControl({ THREE, g, kit, yAt, makePeople, mergeGeome
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
   };
   const face = (tex) => glow(new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, roughness: 0.55 }), 0.75);
+  // gold letters along an arch's curve, on the face at depth z (side +1 front, -1 back)
+  const arcLabel = (o, text, r0, r1, spring, z, side) => {
+    const band = r1 - r0, rm = (r0 + r1) / 2, span = Math.PI * 0.7, H = 160, W = Math.min(4096, Math.round(H * rm * span / band / 2) * 2);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const p = c.getContext('2d'); p.fillStyle = '#f3d27e'; p.textAlign = 'center'; p.textBaseline = 'middle'; p.direction = 'rtl';
+    let fs = H * 0.66; p.font = `700 ${fs}px "IBM Plex Sans Arabic", sans-serif`;
+    const tw = p.measureText(text).width; if (tw > W * 0.92) { fs *= W * 0.92 / tw; p.font = `700 ${fs}px "IBM Plex Sans Arabic", sans-serif`; }
+    p.fillText(text, W / 2, H * 0.54);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const n = 40, pos = [], uv = [], idx = [];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, ang = side > 0 ? Math.PI - (Math.PI - span) / 2 - span * u : (Math.PI - span) / 2 + span * u;
+      for (const [r, v] of [[r0, 0], [r1, 1]]) { pos.push(Math.cos(ang) * r, spring + Math.sin(ang) * r, z); uv.push(u, v); }
+      if (i < n) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, glow(new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.4, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.9));
+    o.add(m);
+  };
   // a board on two posts, its front toward `from`
   const sign = (x, z, from, rows, kind = 'green', { w = 4.2, h = 2.1, base = 2.2 } = {}) => {
     const o = holder(x, z, toward(x, z, from)), front = face(picture(rows, kind, 768, Math.round(768 * h / w)));
@@ -70,23 +89,49 @@ export function buildTrafficControl({ THREE, g, kit, yAt, makePeople, mergeGeome
     const o = holder(mid[0], mid[1], Math.PI / 2);                 // local +z faces east: the cars arriving
     o.position.y = 0;
     const half = span / 2;
+    // a full arch over the lane like every other gate (client, 4 Dec: no board across the top): two black legs and a
+    // half-round black band 0.7 m deep, gold lines along both edges, the name in gold letters following the curve
+    // the same Najdi gateway as the event's arches (event3d.js zoneArch), in the VIP black and gold: stepped plinths,
+    // capitals, the black band framed by gold mouldings, the name in gold on the curve, gold crenellations, a star
+    const T = 0.7, spring = 3.6, rIn = half - T / 2, rOut = half + T / 2, M = 0.1, stone = std('#2a2a2a', { roughness: 0.7 });
     for (const s of [-1, 1]) {
-      mesh(box(0.7, 5.3, 0.7), black, o, s * half);
-      for (const f of [-0.362, 0.362]) mesh(box(0.06, 5.3, 0.02), gold, o, s * half + 0.3, 0, f), mesh(box(0.06, 5.3, 0.02), gold, o, s * half - 0.3, 0, f);
-      // leaning gold-edged shards beside each pylon, as at the walking VIP entrance
-      for (const [off, h] of [[0.75, 3.4], [1.35, 2.2]]) {
+      const x = s * half;
+      mesh(box(T + 0.34, 0.26, T + 0.34), stone, o, x);
+      mesh(box(T + 0.18, 0.16, T + 0.18), stone, o, x, 0.26);
+      mesh(box(T, spring - 0.24 - 0.42, T), black, o, x, 0.42);
+      mesh(box(T + 0.06, 0.06, T + 0.06), gold, o, x, spring - 0.3);
+      mesh(box(T + 0.18, 0.24, T + 0.18), black, o, x, spring - 0.24);
+      mesh(box(T + 0.2, 0.03, T + 0.2), gold, o, x, spring - 0.03);
+      for (const f of [-T / 2 - 0.008, T / 2 + 0.008]) for (const dx of [-1, 1]) mesh(box(0.035, spring - 1.2, 0.012), gold, o, x + dx * (T / 2 - 0.1), 0.7, f);
+    }
+    const ring = (r0, r1, d, mat) => {
+      const sh = new THREE.Shape(); sh.absarc(0, 0, r1, 0, Math.PI, false); sh.absarc(0, 0, r0, Math.PI, 0, true); sh.closePath();
+      mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 48 }).translate(0, spring, -d / 2), mat, o);
+    };
+    ring(rIn, rOut, T, black); ring(rOut, rOut + M, T + 0.08, gold); ring(rIn - M, rIn, T + 0.08, gold);
+    for (const f of [-T / 2 - 0.012, T / 2 + 0.012]) {
+      arcLabel(o, 'مدخل كبار الزوار · VIP', rIn + 0.1, rOut - 0.1, spring, f + Math.sign(f) * 0.004, Math.sign(f));
+    }
+    const Rt = rOut + M, step = new THREE.Shape([[-0.15, 0], [0.15, 0], [0.15, 0.08], [0.1, 0.08], [0.1, 0.16], [0.045, 0.16], [0.045, 0.24], [-0.045, 0.24], [-0.045, 0.16], [-0.1, 0.16], [-0.1, 0.08], [-0.15, 0.08]].map(([a, b]) => new THREE.Vector2(a, b)));
+    const crenel = new THREE.ExtrudeGeometry(step, { depth: 0.1, bevelEnabled: false }).translate(0, -0.01, -0.05), nC = Math.round(Math.PI * Rt / 0.6);
+    for (let i = 0; i <= nC; i++) { const th = Math.PI * i / nC; if (Math.abs(th - Math.PI / 2) < 0.16) continue; mesh(crenel.clone().rotateZ(th - Math.PI / 2), gold, o, Math.cos(th) * Rt, spring + Math.sin(th) * Rt); }
+    const SR = 0.45, yS = spring + Rt + SR * 0.95, star = new THREE.Shape();
+    for (let i = 0; i < 16; i++) { const r = i % 2 ? SR * 0.72 : SR, a = Math.PI / 2 + i * Math.PI / 8; i ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+    mesh(new THREE.ExtrudeGeometry(star, { depth: 0.1, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 1 }).translate(0, yS, -0.05), gold, o);
+    mesh(new THREE.CylinderGeometry(SR * 0.42, SR * 0.42, 0.16, 32).rotateX(Math.PI / 2).translate(0, yS, 0), black, o);
+    const nB = Math.round(Math.PI * (Rt - M / 2) / 0.32), bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 10, 8), glow(std('#fff1d2', { emissive: '#ffc870', roughness: 0.4 }), 3), 2 * (nB + 1)), q = new THREE.Object3D();
+    let k = 0;
+    for (const f of [-1, 1]) for (let i = 0; i <= nB; i++) { const th = Math.PI * i / nB; q.position.set(Math.cos(th) * (Rt - M / 2), spring + Math.sin(th) * (Rt - M / 2), f * (T / 2 + 0.08)); q.updateMatrix(); bulbs.setMatrixAt(k++, q.matrix); }
+    o.add(bulbs);
+    for (const s of [-1, 1]) {
+      // leaning gold-edged shards beside each leg, as at the walking VIP entrance
+      for (const [off, h] of [[0.98, 3.4], [1.58, 2.2]]) {
         const shape = new THREE.Shape([new THREE.Vector2(-0.34, 0), new THREE.Vector2(0.34, 0), new THREE.Vector2(s * 0.42, h)]);
         const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false }).translate(0, 0, -0.07);
         mesh(geo, black, o, s * (half + off));
         mesh(new THREE.BoxGeometry(0.05, Math.hypot(h, 0.42 + 0.34), 0.17).rotateZ(-Math.atan2(s * 0.76, h)).translate(s * 0.04, h / 2, 0), gold, o, s * (half + off));
       }
     }
-    const nameTex = picture([['مدخل كبار الزوار VIP', null, '#f3d27e'], ['للسيارات المصرّح لها فقط · أبرِز التصريح', null, '#ffffff']], 'vip', 1280, 300);
-    const front = face(nameTex);
-    mesh(new THREE.BoxGeometry(span + 0.7, 1.45, 0.4), [black, black, black, black, front, front], o, 0, 5.55, 0);
-    mesh(box(span + 0.8, 0.07, 0.46), gold, o, 0, 6.27);
-    mesh(box(span + 0.8, 0.07, 0.46), gold, o, 0, 4.76);
-    for (const [dx, y, r] of [[0, 6.85, 0.34], [-0.62, 6.68, 0.2], [0.62, 6.68, 0.2]]) mesh(new THREE.OctahedronGeometry(r).scale(0.8, 1.15, 0.8), gold, o, dx, y, 0);
     // the barrier: its cabinet at the pavement side, the red-and-white arm lifted clear of the lane
     const arm = new THREE.Group(); arm.position.set(half - 0.75, 1.05, 0.65); arm.rotation.z = -1.32; o.add(arm);
     mesh(box(0.42, 1.15, 0.42), post, o, half - 0.75, 0, 0.65);

@@ -1,5 +1,5 @@
 // A card tournament on a lawn (Baloot, and the women's Jackaroo): tables in two rows with an aisle from the way in,
-// light tables and chairs on sled feet that spread their weight so the grass is not hurt, players who really play
+// light tables and folding wooden garden chairs that fold flat and stack for storage, players who really play
 // (turns, cards thrown to the middle, marbles moving on the Jackaroo board), a host at the door who welcomes people in,
 // and a floor organizer who walks the aisle and stops to follow each table.
 //
@@ -15,19 +15,35 @@ const ease = (a, b, u) => { const k = Math.min(1, Math.max(0, (u - a) / (b - a))
 export function buildTournament({ THREE, g, at, mesh, box, std, makePeople, mergeGeometries, rnd, tmp, ground, lite }, it) {
   const women = it.game === 'jackaroo', marbleGame = women;
   const frame = std('#d9dde0', { metalness: 0.55, roughness: 0.35 });
-  const shell = std(women ? '#e9dcc3' : '#e8ece9', { roughness: 0.7 });
   const trim = std('#0f6b3e', { roughness: 0.8 });
   const felt = std('#13693f', { roughness: 0.95 });
+  const acacia = std('#a8743f', { roughness: 0.72 });   // oiled acacia, the folding chairs
   const boardTop = marbleGame ? new THREE.MeshStandardMaterial({ map: jackarooTexture(THREE), roughness: 0.65 }) : felt;
 
   /* ---------- light furniture, each piece built once and merged ---------- */
   const rod = (x, y0, z, h, r = 0.016) => new THREE.CylinderGeometry(r, r, h, 6).translate(x, y0 + h / 2, z);
+  // folding garden chair (client 2026-12-04): acacia slats on two X side frames that fold flat to 9 cm for storage;
+  // seat 44 x 40 cm, top 0.49 m; the back legs run on up as the back posts; steel bolt at each cross, steel stretchers
+  const beam = (a, b, t = 0.034, w = t) => {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    return new THREE.BoxGeometry(w, d.length(), t).applyMatrix4(new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+  };
   const chairLegs = mergeGeometries([
-    ...[-1, 1].flatMap((s) => [-1, 1].map((f) => rod(s * 0.19, 0.02, f * 0.17, 0.45))),
-    ...[-1, 1].map((s) => rod(s * 0.19, 0.46, 0.185, 0.42)),
-    ...[-1, 1].map((s) => new THREE.BoxGeometry(0.075, 0.022, 0.52).translate(s * 0.19, 0.016, 0)),   // flat sled feet: nothing digs into the lawn
+    ...[-1, 1].flatMap((s) => [
+      beam([s * 0.215, 0, -0.25], [s * 0.215, 0.46, 0.17]),                 // front leg: front foot up to the back of the seat
+      beam([s * 0.235, 0, 0.25], [s * 0.235, 0.46, -0.17]),                 // back leg crossing it, to the front of the seat
+      beam([s * 0.215, 0.46, 0.17], [s * 0.215, 0.9, 0.25]),                // back post, leaning back
+      beam([s * 0.225, 0.44, -0.2], [s * 0.225, 0.44, 0.19], 0.03, 0.03),   // seat rail
+    ]),
   ]);
-  const chairSeat = mergeGeometries([new THREE.BoxGeometry(0.44, 0.035, 0.4).translate(0, 0.478, 0), new THREE.BoxGeometry(0.43, 0.24, 0.028).translate(0, 0.76, 0.195)]);
+  const chairSeat = mergeGeometries([
+    ...[0, 1, 2, 3, 4].map((k) => new THREE.BoxGeometry(0.44, 0.02, 0.066).translate(0, 0.48, -0.17 + k * 0.083)),   // five seat slats
+    ...[0, 1, 2].map((k) => beam([-0.21, 0.6 + k * 0.11, 0.2 + k * 0.016], [0.21, 0.6 + k * 0.11, 0.2 + k * 0.016], 0.018, 0.07)),   // three back slats
+  ]);
+  const chairSteel = mergeGeometries([
+    ...[-1, 1].map((s) => new THREE.CylinderGeometry(0.018, 0.018, 0.012, 10).rotateZ(Math.PI / 2).translate(s * 0.255, 0.23, 0)),   // the folding bolts
+    beam([-0.215, 0.1, -0.21], [0.215, 0.1, -0.21], 0.016), beam([-0.235, 0.1, 0.21], [0.235, 0.1, 0.21], 0.016),                 // stretchers
+  ]);
   const tableLegs = mergeGeometries([-1, 1].flatMap((s) => [-1, 1].flatMap((f) => [rod(s * 0.38, 0.02, f * 0.38, 0.7, 0.022), new THREE.CylinderGeometry(0.075, 0.085, 0.022, 12).translate(s * 0.38, 0.012, f * 0.38)])));
 
   const tables = it.tables.map(([x, z], n) => {
@@ -37,7 +53,7 @@ export function buildTournament({ THREE, g, at, mesh, box, std, makePeople, merg
     mesh(box(0.88, 0.006, 0.88, 0, 0.745, 0), boardTop, o);
     for (let k = 0; k < 4; k++) {
       const a = k * Math.PI / 2, c = new THREE.Group(); c.position.set(Math.sin(a) * (SEAT + 0.06), 0, Math.cos(a) * (SEAT + 0.06)); c.rotation.y = a; o.add(c);
-      mesh(chairLegs, frame, c); mesh(chairSeat, shell, c);
+      mesh(chairLegs, acacia, c); mesh(chairSeat, acacia, c); mesh(chairSteel, frame, c);
     }
     return { o, x, z, rot: -it.axis, phase: n * 0.9 + rnd() * 0.5 };
   });
@@ -65,12 +81,18 @@ export function buildTournament({ THREE, g, at, mesh, box, std, makePeople, merg
   /* ---------- the cards in hand, the cards played, and the marbles ---------- */
   const cardGeo = new THREE.BoxGeometry(0.066, 0.1, 0.004);
   const face = std('#f7f5ee', { roughness: 0.6 }), back = std('#0f5c37', { roughness: 0.6 });
-  const cardMats = [face, face, face, face, face, back];
+  // a hand of three cards as two meshes, the white faces and edges and the green backs (it was three boxes with six
+  // materials each: 18 draw calls a hand, over 600 for the tables)
+  const hand = [0, 1].map((side) => mergeGeometries([-1, 0, 1].map((j) => {
+    const q = cardGeo.clone(), all = cardGeo.index.array;
+    q.setIndex(Array.from(side ? all.slice(30, 36) : all.slice(0, 30))); q.clearGroups();
+    return q.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(j * 0.045, -Math.abs(j) * 0.008, j * 0.003), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.45, 0, -j * 0.28)), new THREE.Vector3(1, 1, 1)));
+  })));
   tables.forEach((tb) => {
     tb.played = tb.seats.map(() => []);
     tb.fans = tb.seats.map((s) => {
       const fan = new THREE.Group(); fan.position.set(s.dx * 0.37, 0.83, s.dz * 0.37); fan.rotation.y = Math.atan2(s.dx, s.dz); tb.o.add(fan);
-      [-1, 0, 1].forEach((j) => { const c = new THREE.Mesh(cardGeo, cardMats); c.position.set(j * 0.045, -Math.abs(j) * 0.008, j * 0.003); c.rotation.set(-0.45, 0, -j * 0.28); fan.add(c); });
+      fan.add(new THREE.Mesh(hand[0], face), new THREE.Mesh(hand[1], back));
       return fan;
     });
     // up to eight cards on the table before the trick is gathered
@@ -113,7 +135,7 @@ export function buildTournament({ THREE, g, at, mesh, box, std, makePeople, merg
       crowd.userData.pose(referee.i, x, 0, z, heading([x, z], [tb.x, tb.z]) + Math.sin(t * 0.9) * 0.12, t * 5, talk, 'talk');
     } else {
       const a = stops[part.from], b = stops[part.to], k = u / part.d;
-      crowd.userData.pose(referee.i, a[0] + (b[0] - a[0]) * k, 0, a[1] + (b[1] - a[1]) * k, heading(a, b), u * 0.75 / 0.62 * Math.PI, 1, 'walk');
+      crowd.userData.pose(referee.i, a[0] + (b[0] - a[0]) * k, 0, a[1] + (b[1] - a[1]) * k, heading(a, b), u * 0.75 / 0.62 * Math.PI, 1, crowd.userData.real ? 'go' : 'walk');
     }
     // the host at the door: every few seconds a welcome and a hand toward the tables
     const h = t % 7, welcome = ease(0.3, 1, h) * (1 - ease(2.6, 3.4, h));

@@ -5,7 +5,8 @@
 //   bollards, young trees and a long lit stone seat -> red track. The raised lawn is west of the court (mound.js).
 // reshapeSite() corrects the site data before anything is built; buildFitnessCourt() builds the ground and equipment.
 
-import { groundMaterial } from './surfaces.js?v=4';
+import { groundMaterial } from './surfaces.js?v=20';
+import { mergeVertices } from './vendor/BufferGeometryUtils.js';
 
 // the court's outline (satellite), rounded corners
 export const OUTLINE = [[-39.6, -97.9], [-13.9, -99.0], [-13.6, -78.6], [-38.4, -78.2]];
@@ -27,9 +28,12 @@ export const LAWN = [[-70.9, -96.6], [-57, -97.7], [-56.4, -96.8], [-48, -97.1],
 const WEST_LAWN = [[-75.4, -97], [-73.1, -97], [-73.0, -91.5], [-72.4, -87], [-71.0, -83.2], [-68.6, -79.7], [-66.2, -77.3], [-63.7, -74.9], [-62.0, -73.9], [-66, -73.4], [-70.3, -72.7], [-75.4, -71.9]];
 const BEND_LAWN = [[-57.8, -72.2], [-60.9, -71.7], [-66, -70.6], [-69.5, -69.5], [-71.5, -66], [-72.8, -61.5], [-73.3, -57], [-71.8, -57], [-70.3, -62.4], [-67, -66.7], [-63, -69.4], [-58.6, -71.3]];
 // the paths (centre lines): the curved one through the lawn, and the one running west from the junction
-const CURVED_PATH = [[-72.0, -99.6], [-71.9, -97], [-71.85, -91.7], [-71.3, -87.3], [-70.0, -83.8], [-67.6, -80.7], [-65.1, -78.2], [-62.6, -75.8], [-60.2, -73.8], [-58.6, -73.0]];
+const CURVED_PATH = [[-71.92, -97.05], [-71.85, -91.7], [-71.3, -87.3], [-70.0, -83.8], [-67.6, -80.7], [-65.1, -78.2], [-62.6, -75.8], [-60.2, -73.8], [-58.6, -73.0]];
 const WEST_PATH = [[-52.2, -74.9], [-56, -73.9], [-60.9, -73.0], [-65.5, -72.2], [-70.4, -71.4], [-77.4, -69.7]];
 // the stamped path from the junction east, between the lawn and the shrub bed
+// the gravel band north of the track is lawn (client, 3 Dec 2026): its outline, and a 35 cm wider one for the drawn rims
+export const TRACK_LAWN = [[-44.86,-69.36],[-45.14,-69.06],[-45.15,-68.74],[-45.1,-68.63],[-44.94,-68.55],[-44.86,-68.39],[-44.49,-68.33],[-44.31,-68.11],[-43.96,-68.06],[-43.86,-67.89],[-43.69,-67.8],[-43.61,-67.64],[-43.44,-67.55],[-43.36,-67.39],[-43.19,-67.3],[-43.11,-67.14],[-42.94,-67.05],[-42.86,-66.89],[-42.69,-66.8],[-42.61,-66.64],[-42.44,-66.55],[-42.36,-66.39],[-42.19,-66.3],[-42.11,-66.14],[-41.94,-66.05],[-41.86,-65.89],[-41.69,-65.8],[-41.6,-65.63],[-41.24,-65.58],[-41.06,-65.36],[-40.73,-65.32],[-40.61,-65.14],[-40.44,-65.05],[-40.32,-64.87],[-39.53,-64.84],[-39.26,-64.6],[-36.25,-64.6],[-36.15,-64.63],[-35.99,-64.84],[-35.46,-64.86],[-35.26,-65.08],[-34.92,-65.13],[-34.81,-65.3],[-34.64,-65.39],[-34.52,-65.57],[-34.15,-65.63],[-34.06,-65.8],[-33.89,-65.89],[-33.81,-66.05],[-33.64,-66.14],[-33.56,-66.3],[-33.39,-66.39],[-33.29,-66.56],[-32.92,-66.63],[-32.81,-66.8],[-32.64,-66.89],[-32.54,-67.06],[-32.17,-67.13],[-32.06,-67.3],[-31.89,-67.39],[-31.76,-67.57],[-31.43,-67.62],[-31.26,-67.82],[-30.93,-67.87],[-30.78,-68.06],[-30.43,-68.12],[-30.22,-68.34],[-29.71,-68.36],[-29.55,-68.55],[-29.44,-68.6],[-28.47,-68.6],[-28.38,-68.65],[-28.3,-68.8],[-28.19,-68.85],[-26.07,-68.85],[-25.95,-68.8],[-25.79,-68.61],[-25.26,-68.59],[-25.07,-68.37],[-24.73,-68.32],[-24.56,-68.11],[-24.03,-68.09],[-23.82,-67.87],[-23.49,-67.83],[-23.36,-67.64],[-23.19,-67.55],[-23.08,-67.38],[-22.71,-67.31],[-22.32,-66.87],[-21.99,-66.83],[-21.79,-66.61],[-21.26,-66.59],[-21.03,-66.35],[-18.22,-66.35],[-17.99,-66.58],[-17.46,-66.61],[-17.26,-66.82],[-16.92,-66.88],[-16.76,-67.07],[-16.42,-67.13],[-16.3,-67.31],[-16.13,-67.4],[-16.05,-67.56],[-15.89,-67.64],[-15.8,-67.81],[-15.64,-67.89],[-15.55,-68.06],[-15.39,-68.14],[-15.3,-68.31],[-15.14,-68.39],[-15.05,-68.56],[-14.89,-68.64],[-14.83,-69.01],[-14.6,-69.22],[-14.6,-70.0],[-14.64,-70.11],[-14.79,-70.18],[-15.56,-69.89],[-15.83,-69.84],[-24.93,-69.34],[-31.39,-69.55],[-31.51,-69.42],[-31.83,-69.37],[-32.01,-69.16],[-32.32,-69.13],[-32.49,-68.92],[-32.83,-68.87],[-32.94,-68.7],[-33.11,-68.61],[-33.21,-68.44],[-33.58,-68.37],[-33.69,-68.2],[-33.86,-68.11],[-33.96,-67.94],[-34.33,-67.87],[-34.44,-67.7],[-34.6,-67.62],[-34.76,-67.41],[-35.29,-67.39],[-35.45,-67.2],[-35.55,-67.15],[-36.76,-67.15],[-36.99,-67.04],[-37.24,-67.15],[-38.22,-67.16],[-38.44,-67.39],[-38.97,-67.41],[-39.18,-67.63],[-39.52,-67.68],[-39.68,-67.88],[-40.01,-67.92],[-40.14,-68.11],[-40.3,-68.19],[-40.39,-68.36],[-40.55,-68.44],[-40.64,-68.61],[-40.8,-68.69],[-40.89,-68.86],[-41.05,-68.94],[-41.14,-69.11],[-41.3,-69.19],[-41.38,-69.35],[-41.55,-69.44],[-41.71,-69.64],[-43.51,-69.65],[-43.78,-69.41],[-44.76,-69.4]];
+export const TRACK_LAWN_RIM = [[-45.01,-69.67],[-45.48,-69.14],[-45.49,-68.67],[-45.37,-68.41],[-45.02,-68.08],[-44.68,-68.01],[-44.46,-67.8],[-44.17,-67.74],[-41.78,-65.34],[-41.43,-65.25],[-41.17,-65.03],[-40.93,-64.99],[-40.46,-64.55],[-39.67,-64.5],[-39.33,-64.26],[-36.26,-64.25],[-35.98,-64.33],[-35.82,-64.49],[-35.34,-64.53],[-35.08,-64.75],[-34.74,-64.82],[-34.32,-65.25],[-33.92,-65.38],[-33.08,-66.24],[-32.75,-66.32],[-32.33,-66.74],[-31.97,-66.84],[-31.57,-67.25],[-31.29,-67.3],[-31.08,-67.5],[-30.79,-67.55],[-30.59,-67.74],[-30.28,-67.8],[-30.07,-68.0],[-29.6,-68.02],[-29.34,-68.25],[-28.39,-68.26],[-28.07,-68.5],[-26.16,-68.5],[-25.9,-68.27],[-25.43,-68.24],[-25.22,-68.05],[-24.91,-67.99],[-24.7,-67.79],[-24.19,-67.75],[-23.96,-67.55],[-23.68,-67.5],[-23.28,-67.09],[-22.89,-66.98],[-22.47,-66.55],[-22.17,-66.5],[-21.88,-66.27],[-21.41,-66.24],[-21.1,-66.01],[-18.12,-66.02],[-17.84,-66.24],[-17.34,-66.28],[-17.09,-66.5],[-16.8,-66.55],[-16.57,-66.75],[-16.21,-66.84],[-14.64,-68.4],[-14.5,-68.83],[-14.26,-69.15],[-14.25,-69.99],[-14.39,-70.35],[-14.78,-70.53],[-15.87,-70.19],[-24.93,-69.69],[-31.42,-69.89],[-32.0,-69.68],[-32.19,-69.5],[-32.49,-69.44],[-32.68,-69.25],[-33.01,-69.18],[-33.42,-68.76],[-33.78,-68.66],[-34.17,-68.26],[-34.53,-68.16],[-34.93,-67.76],[-35.4,-67.73],[-35.66,-67.5],[-36.77,-67.5],[-37.0,-67.43],[-37.2,-67.5],[-38.07,-67.51],[-38.3,-67.71],[-38.81,-67.75],[-39.03,-67.95],[-39.33,-68.01],[-39.54,-68.2],[-39.82,-68.25],[-41.6,-69.98],[-43.55,-70.0],[-43.92,-69.76],[-44.81,-69.75]];
 const SOUTH_PATH = [[-40.1, -76.9], [-46, -76.6], [-52, -76.0], [-57, -75.4], [-60.2, -75.0], [-60.4, -74.0], [-56.5, -72.9], [-52, -74.1], [-46, -74.4], [-40.1, -74.6]];
 // the shrub bed's side along the path (its other side is the track)
 const BED_NORTH = [[-52, -74.1], [-46, -74.4], [-40.2, -74.6], [-30, -74.9], [-20, -74.95], [-13.6, -74.7]];
@@ -42,6 +46,22 @@ export const EQUIPMENT = 29;
 // the play tables (client, 2026-11-28: several, not two), on the open floor between the fitness equipment
 export const PINGPONG = [[-33.1, -91.2], [-26.4, -90.5], [-26.4, -86.9]];
 export const FOOSBALL = [[-33.1, -86.9], [-21.9, -90.4], [-21.9, -87.1]];
+// every piece on the court on its own, for the click-to-inspect panel and the bill of quantities: the sizes are those
+// buildFitnessCourt() draws below (keep the two in step). [type, centre x, centre z, width (x), depth (z), height, extra]
+export const FITNESS_PIECES = [
+  ...PINGPONG.map(([x, z]) => ['pingpong', x, z, 2.74, 1.72, 0.92]),
+  ...FOOSBALL.map(([x, z]) => ['foosball', x, z, 1.4, 1.28, 0.95]),
+  ['climbWall', -36.78, -89.2, 1.2, 2.55, 2.62],
+  ['ladderFrame', -33.2, -82.3, 6.8, 1.58, 2.54, { len: 4.6, rings: 4, colour: 'green' }],
+  ['ladderFrame', -25.2, -82.5, 7.6, 1.58, 2.54, { len: 5.4, rings: 0, colour: 'orange' }],
+  ['ladderFrame', -35.2, -94.6, 4.6, 1.58, 2.54, { len: 2.4, rings: 0, colour: 'green' }],
+  ...[[-84.3, 'green'], [-86.1, 'green'], [-88.0, 'orange'], [-89.8, 'orange']].map(([z, colour]) => ['jumpBox', -19.3, z, 0.9, 0.58, 0.47, { colour }]),
+  ['parallelBars', -21.9, -92.98, 2.08, 1.03, 1.05],
+  ['lowRail', -16.4, -94.5, 0.15, 5.1, 1.07],
+  ...Array.from({ length: 7 }, (_, k) => ['hurdle', -30.9 + k * 1.35, -95.35, 0.07, 1.77, 0.86]),
+  ...[-38.0, -37.1].map((x) => ['lowBar', x, -85.5, 0.08, 1.88, 0.95]),
+  ...[[-89.6, 2.05], [-85.7, 2.55], [-81.8, 3.05]].map(([z, rim]) => ['basketHoop', -14.9, z, 0.7, 1.36, rim + 0.9, { rim }]),
+];
 // what lights the ground here at night (client's photos): disc lamps, bronze bollards, tree uplights, the seat's strip
 const LAMPS = [[-50.4, -76.55], [-24, -76.95]];                       // the first stands where the shrub bed begins
 const BOLLARDS = [[-49.2, -73.5], [-41.6, -73.9], [-33.2, -73.7], [-18.4, -73.5], [-13.9, -73.8]];
@@ -53,6 +73,8 @@ export const nightLights = () => ({ court: courtRing(), track: smooth(SOUTH_TRAC
   lawn: LAWN, walks: [smooth(CURVED_PATH, 1), smooth(WEST_PATH, 1)], southPath: SOUTH_PATH });
 
 const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[i], [bx, bz] = P[j]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
+// the ground here is rebuilt from the satellite (slabs, lawns, paths): the drawing's paving and its kerbs must not show
+export const rebuilt = (x, z) => [ZONE, WEST, SIDEWALK, LANE, BEND_LAWN].some((P) => inPoly(P, x, z));
 const toLine = (L, x, z) => { let m = 1e9; for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], [bx, bz] = L[i], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); m = Math.min(m, Math.hypot(ax + dx * t - x, az + dz * t - z)); } return m; };
 
 // a smooth line through the points, one point every `step` metres (Catmull-Rom)
@@ -97,6 +119,7 @@ export function reshapeSite(park) {
     const x = R.x0 + (i + 0.5) / k, z = R.z0 + (j + 0.5) / k;
     if (x < -96 || x > 4 || z > -56 || z < -107) continue;
     if (inPoly(LANE, x, z) || inPoly(SIDEWALK, x, z) || inPoly(ZONE, x, z) || inPoly(WEST, x, z) || inPoly(BEND_LAWN, x, z) || toLine(south, x, z) < 1.6) LM.up[j * LM.w + i] = 1;
+    else if (inPoly(TRACK_LAWN, x, z)) LM.up[j * LM.w + i] = 0;   // the old gravel band (and its thin raised rims) is low lawn
   }
 }
 
@@ -187,7 +210,7 @@ export function buildFitnessCourt({ THREE, g, std, glow, mergeGeometries, rnd, y
     const map = canvasTex(8, 8, (x) => { x.fillStyle = colour; x.fillRect(0, 0, 8, 8); });
     if (!details) return new THREE.MeshStandardMaterial({ map, roughness: 0.95, ...extra });
     const idMap = new THREE.DataTexture(new Uint8Array(16).fill(id), 2, 2, THREE.RGBAFormat); idMap.needsUpdate = true;
-    const m = groundMaterial(THREE, { map, idMap, details }); Object.assign(m, extra); return m;
+    const m = groundMaterial(THREE, { map, idMap, details, macro: true }); Object.assign(m, extra); return m;   // the same lawn, paving and grain as the ground beside it
   };
   // a band of the given width along a centre line
   const band = (line, width) => {
@@ -203,29 +226,42 @@ export function buildFitnessCourt({ THREE, g, std, glow, mergeGeometries, rnd, y
       for (let k = 0; k < n; k++) { const x = ax + (bx - ax) * (k + 0.5) / n, z = az + (bz - az) * (k + 0.5) / n; block(material, L / n + 0.03, 0.035, w, x, yAt(x, z) + y - 0.004, z, -Math.atan2(bz - az, bx - ax)); }
     }
   };
-  // lawn over any outline: a fine net over its box, the points outside pulled onto the outline, standing on the ground
-  // (so the raised lawn is really raised), with the mowing stripes that show its shape
+  // lawn over any outline: the outline itself, cut into triangles no longer than 40 cm so it can stand on the ground
+  // (the raised lawn is really raised), with the mowing stripes that show its shape. (It was a square net with the
+  // points outside pulled onto the outline, and its edge showed in teeth — client, 3 Dec 2026)
   const lawn = (poly, lift, material) => {
-    const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), step = coarse ? 0.6 : 0.35;
-    const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step), pos = [], uv = [], colour = [], within = [], index = [];
-    const onEdge = (x, z) => poly.reduce((best, a, i) => { const b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))), p = [a[0] + dx * t, a[1] + dz * t], d = Math.hypot(p[0] - x, p[1] - z); return d < best.d ? { d, p } : best; }, { d: 1e9, p: [x, z] }).p;
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-      let x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz;
-      const inside = inPoly(poly, x, z); within.push(inside);
-      if (!inside) [x, z] = onEdge(x, z);
-      const h = yAt(x, z);
-      pos.push(x, h + lift, z); uv.push((i / nx), 1 - j / nz);
-      const stripe = Math.sin((z + 0.09 * x) * Math.PI / 0.9) > 0 ? 1.05 : 0.93, k = stripe * (0.92 + 0.14 * Math.min(1, h / 1.1));
-      colour.push(k, k, k);
+    const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, z)));
+    const flat = new THREE.ShapeGeometry(shape).toNonIndexed().attributes.position.array;
+    let tris = [];
+    for (let k = 0; k < flat.length; k += 9) tris.push([[flat[k], flat[k + 1]], [flat[k + 3], flat[k + 4]], [flat[k + 6], flat[k + 7]]]);
+    const MAX = coarse ? 0.9 : 0.4;
+    for (let round = 0; round < 14; round++) {
+      let split = false; const next = [];
+      for (const t of tris) {
+        const L = [0, 1, 2].map((e) => Math.hypot(t[(e + 1) % 3][0] - t[e][0], t[(e + 1) % 3][1] - t[e][1]));
+        const e = L.indexOf(Math.max(...L));
+        if (L[e] <= MAX) { next.push(t); continue; }
+        split = true;
+        const a = t[e], b = t[(e + 1) % 3], c = t[(e + 2) % 3], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        next.push([a, m, c], [m, b, c]);
+      }
+      tris = next; if (!split) break;
     }
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, e = c + 1;
-      if (within[a] || within[b] || within[c] || within[e]) index.push(a, c, b, b, c, e);
+    const pos = [], uv = [], colour = [];
+    for (const t of tris) {
+      // face the sky
+      const [a, b, c] = t, up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) >= 0 ? [a, b, c] : [a, c, b];
+      for (const [x, z] of up) {
+        const h = yAt(x, z);
+        pos.push(x, h + lift, z); uv.push(0.5, 0.5);
+        const stripe = details ? 1 : Math.sin((z + 0.09 * x) * Math.PI / 0.9) > 0 ? 1.05 : 0.93, k = stripe * (0.92 + 0.14 * Math.min(1, h / 1.1));   // the lawn shader does the mowing on desktop
+        colour.push(k, k, k);
+      }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
-    geo.setIndex(index); geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, material); m.receiveShadow = true; g.add(m);
+    const merged = mergeVertices(geo, 1e-4); merged.computeVertexNormals();
+    const m = new THREE.Mesh(merged, material); m.receiveShadow = true; g.add(m);
   };
 
   /* ---- west of the court: the walk along the road, the raised lawn, the curved path, the planted wedge and bend ---- */
@@ -254,23 +290,27 @@ export function buildFitnessCourt({ THREE, g, std, glow, mergeGeometries, rnd, y
   lawn(WEST_LAWN, 0.018, grass);
   lawn(BEND_LAWN, 0.017, grass);
   slab(ZONE, 0.014, stampedMat, 1 / 4);
+  // a path's edging only where lawn is beside it: where it meets other paving (the junctions with the walk and the
+  // sidewalk) a kerb would cross the paving (client, 2026-12-04: «اصلح اخطائك القديمه»)
+  const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[i], [bx, bz] = P[j]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
+  const onLawn = (x, z) => [LAWN, WEST_LAWN, BEND_LAWN].some((P) => inPoly(P, x, z)) && !inPoly(SOUTH_PATH, x, z) && !inPoly(ZONE, x, z);
   for (const [line, width] of [[CURVED_PATH, 2.2], [WEST_PATH, 2.0]]) {
-    const b = band(smooth(line, 0.6), width);
+    const mid = smooth(line, 0.6), b = band(mid, width);
     slab(b.ring, 0.0215, stampedMat, 1 / 4, false);
-    edging(b.left, 0.026); edging(b.right, 0.026);
+    for (const side of [b.left, b.right]) {
+      let run = [];
+      side.forEach(([x, z], i) => {
+        const [cx, cz] = mid[i], d = Math.hypot(x - cx, z - cz) || 1, ox = x + (x - cx) / d * 0.5, oz = z + (z - cz) / d * 0.5;
+        if (onLawn(ox, oz)) run.push([x, z]); else { if (run.length > 1) edging(run, 0.026); run = []; }
+      });
+      if (run.length > 1) edging(run, 0.026);
+    }
   }
   slab(SOUTH_PATH, 0.022, stampedMat, 1 / 4, false);
   edging([[-59.8, -75.2], [-57, -75.4], [-52, -76.0], [-46, -76.6], [-40.2, -76.9]], 0.027);
   edging([[-52, -74.1], [-46, -74.4], [-40.2, -74.6], [-30, -74.9], [-20, -74.95], [-13.6, -74.7]], 0.027);
   edging(LAWN.slice(0, 5), 0.024);
-  // the two narrow concrete strips crossing the lawn beside the path (night photos)
-  const southEdge = (x) => (x < -57 ? -75.3 : x < -52 ? -75.4 - (x + 57) / 5 * 0.6 : x < -46 ? -76.0 - (x + 52) / 6 * 0.6 : -76.6 - (x + 46) / 6.8 * 0.5);
-  const strips = std('#8f8a7c', { roughness: 0.95 });
-  for (const [from, to] of [[1.0, 1.25], [2.5, 3.3]]) {
-    const line = [];
-    for (let x = -58.2; x <= -40.3; x += 0.7) line.push([x, southEdge(x) - from - (to - from) * (x + 58.2) / 17.9]);
-    edging(line, 0.012, 0.075, strips);
-  }
+  // (the two narrow concrete strips once laid across the lawn here are not there: client, 2026-12-04)
 
   // the rubber floor: its own sharp picture
   const ring = courtRing();

@@ -3,14 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>الحديقة · نموذج ثلاثي الأبعاد</title>
+  <title>روح الفرسان · نموذج ثلاثي الأبعاد</title>
   <meta name="description" content="نموذج ثلاثي الأبعاد بالمقاس الحقيقي للحديقة بجوار مركز مبيعات NHC، مبني من مخطط MOCK UP AREA ومطابق لشكل المكان، لتخطيط الفعاليات.">
+  <!-- the preview card when the link is shared (WhatsApp, X, iMessage…): assets/share.jpg, 1200 × 630.
+       WhatsApp needs a full address for og:image: put the site's domain in front once it is known (https://…/assets/share.jpg) -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ar_SA">
+  <meta property="og:site_name" content="NHC · ألوند">
+  <meta property="og:title" content="روح الفرسان — نموذج ثلاثي الأبعاد">
+  <meta property="og:description" content="تجوّل في الحديقة بجوار مركز مبيعات NHC بالمقاس الحقيقي، وشاهد فعاليتي روح الفرسان وشتاء الفرسان قبل تنفيذهما.">
+  <meta property="og:image" content="assets/share.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="روح الفرسان: الحديقة ليلًا من الأعلى">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0b1a14">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" href="assets/Logo/nhc-icon.png">
   <link rel="apple-touch-icon" href="assets/Logo/nhc-icon.png">
-  <link rel="stylesheet" href="assets/css/site.css?v=41">
+  <link rel="stylesheet" href="assets/css/site.css?v=69">
 </head>
 <body class="guide-open">
   <div class="stage" data-stage>
@@ -21,7 +35,7 @@
 
   <!-- full-screen welcome + loading screen: the logos, what is inside and how to move; «؟» in the top bar opens it again -->
   <div class="loader" data-loader role="dialog" aria-modal="true" aria-labelledby="loader-title">
-    <div class="loader__map" aria-hidden="true"></div>
+    <div class="loader__map" aria-hidden="true"><div class="loader__show" data-loader-show></div></div>
     <div class="loader__screen">
       <header class="loader__logos">
         <div class="loader__almond">
@@ -33,7 +47,7 @@
       </header>
 
       <section class="loader__hero">
-        <h1 id="loader-title">الحديقة وفعاليات الفرسان</h1>
+        <h1 id="loader-title">روح الفرسان</h1>
         <p>نموذج ثلاثي الأبعاد لحديقة مركز مبيعات <bdi>NHC</bdi> بالمقاس الحقيقي ١:١، لتخطيط الفعاليات قبل تنفيذها.</p>
         <ul class="loader__what">
           <li><b>الحديقة · روح الفرسان · شتاء الفرسان</b> بدّل بينها من أعلى الشاشة</li>
@@ -98,6 +112,53 @@
     </div>
   </div>
 
+  <!-- the loading screen's slideshow: the best photos of the place (assets/loader, 25–50 KB each), in random order,
+       one at a time; a photo shows only once it has fully loaded and decoded, and the next one loads while this one shows -->
+  <script>
+    (function () {
+      var box = document.querySelector('[data-loader-show]'), loader = document.querySelector('[data-loader]');
+      if (!box || !loader) return;
+      var N = 17, HOLD = 5200, small = Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1) <= 1300 && innerWidth <= 900;
+      var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var order = [], at = -1, shown = null, ready = null, waitT = 0, last = 0;
+      function shuffle() {
+        var a = []; for (var i = 1; i <= N; i++) a.push(i);
+        for (var j = a.length - 1; j > 0; j--) { var k = Math.floor(Math.random() * (j + 1)), t = a[j]; a[j] = a[k]; a[k] = t; }
+        if (a[0] === last && a.length > 1) { a.push(a.shift()); }   // never the same photo twice in a row
+        return a;
+      }
+      function src(n) { return 'assets/loader/' + (n < 10 ? '0' : '') + n + (small ? '-s' : '') + '.webp'; }
+      function prepare(first) {   // load + decode the next photo, off screen
+        if (++at >= order.length) { order = shuffle(); at = 0; }
+        var n = order[at], img = new Image();
+        img.decoding = 'async'; img.alt = '';
+        if (first && 'fetchPriority' in img) img.fetchPriority = 'high';
+        img.src = src(n);
+        var p = img.decode ? img.decode() : new Promise(function (res, rej) { img.onload = res; img.onerror = rej; });
+        ready = { n: n, img: img, ok: false, bad: false };
+        var mine = ready;
+        p.then(function () { mine.ok = true; if (mine.want) swap(); }, function () { mine.bad = true; if (mine.want) { prepare(); ready.want = true; } });
+      }
+      function swap() {
+        var next = ready; if (next && next.bad) { prepare(); ready.want = true; return; }   // a photo that failed: skip to the next
+        if (!next || !next.ok) { if (next) next.want = true; return; }
+        last = next.n; ready = null;
+        var img = next.img; img.className = 'loader__slide' + (still ? '' : ' is-kb' + (Math.random() < 0.5 ? ' is-kb2' : ''));
+        box.appendChild(img);   // it fades in by a CSS animation, which runs even while the 3D build keeps the page busy
+        box.parentNode.classList.add('has-photo');
+        var old = shown; shown = img;
+        if (old) setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 1600);
+        prepare();
+        clearTimeout(waitT); waitT = setTimeout(tick, HOLD);
+      }
+      function tick() {   // nothing moves or loads while the screen is closed or the tab is hidden
+        if (loader.classList.contains('is-done') || document.hidden) { waitT = setTimeout(tick, 800); return; }
+        swap();
+      }
+      order = shuffle(); last = order[0];
+      prepare(true); ready.want = true;
+    })();
+  </script>
   <!-- inline, so the right list shows and the tabs work while the plan is still loading -->
   <script>
     (function () {
@@ -124,11 +185,12 @@
       return {
         to: function (at, next, label) {
           if (over) return;
+          try { performance.mark(label + ' ' + at); } catch (e) {}
           goal = Math.max(goal, at); limit = Math.max(limit, next);
           shown = Math.max(shown, goal - 2);   // heavy steps block the timer: jump close before they start
           text.textContent = label; paint();
         },
-        done: function (label) { over = true; clearInterval(timer); shown = 100; paint(); text.textContent = label; document.querySelector('[data-loader]').classList.add('is-ready'); }
+        done: function (label) { try { performance.mark('done'); } catch (e) {} over = true; clearInterval(timer); shown = 100; paint(); text.textContent = label; document.querySelector('[data-loader]').classList.add('is-ready'); }
       };
     })();
   </script>
@@ -144,16 +206,15 @@
     <div class="topbar__right">
     <div class="modes modes--scene" role="group" aria-label="ماذا تعرض">
       <button type="button" class="is-on" data-scene-set="park">الحديقة</button>
-      <button type="button" data-scene-set="ruh">روح الفرسان</button>
-      <button type="button" data-scene-set="winter">شتاء الفرسان</button>
+      <button type="button" data-scene-set="ruh"><span class="lbl-long">روح الفرسان</span><span class="lbl-short">روح</span></button>
+      <button type="button" data-scene-set="winter"><span class="lbl-long">شتاء الفرسان</span><span class="lbl-short">شتاء</span></button>
     </div>
     <div class="modes modes--dn" role="group" aria-label="نهار أو عصر أو ليل">
       <button type="button" data-daynight="day" aria-label="نهار">☀︎<span class="lbl"> نهار</span></button>
       <button type="button" data-daynight="afternoon" aria-label="عصر">◐<span class="lbl"> عصر</span></button>
       <button type="button" data-daynight="night" aria-label="ليل">☾<span class="lbl"> ليل</span></button>
     </div>
-    <div class="modes modes--sound"><button type="button" data-sound aria-pressed="false" title="أصوات الفعالية">🔈<span class="lbl"> الصوت</span></button></div>
-    <div class="modes modes--toggle"><button type="button" class="is-on" data-mode-toggle aria-pressed="false">استكشاف حر ▸</button></div>
+    <div class="modes modes--toggle"><button type="button" class="is-on" data-mode-toggle aria-pressed="false"><span class="lbl-long">استكشاف حر ▸</span><span class="lbl-short">استكشاف</span></button></div>
     </div>
   </header>
 
@@ -241,8 +302,70 @@
     </div>
   </dialog>
 
+  <!-- an event item: its pictures (ChatGPT's realistic ones first, then the model's), full size, part sizes, count (inspect.js) -->
+  <dialog class="item" data-item-dialog aria-labelledby="item-title">
+    <div class="item__head">
+      <button type="button" class="item__back" data-item-back hidden>→ <span data-item-back-name>المكان</span></button>
+      <div class="item__titles"><span class="item__event"><span data-item-event></span><bdi class="item__code" data-item-code dir="ltr"></bdi></span><h2 id="item-title" data-item-title></h2></div>
+      <button type="button" class="item__x" data-item-close aria-label="إغلاق">✕</button>
+    </div>
+    <div class="item__body">
+      <figure class="pv item__view" data-item-viewer></figure>
+      <div class="item__info">
+        <p class="item__count" data-item-count></p>
+        <h3>المقاسات الكلية</h3>
+        <dl class="item__overall" data-item-overall></dl>
+        <h3>مقاسات الأجزاء</h3>
+        <table class="item__parts"><tbody data-item-parts></tbody></table>
+        <p class="item__about" data-item-about></p>
+        <p class="item__note" data-item-note></p>
+        <button type="button" class="btn btn--primary" data-item-all>عرض الكل في الموقع</button>
+        <button type="button" class="btn" data-item-boq>جدول الكميات والمواصفات للفعالية كلها</button>
+      </div>
+      <section class="item__spec" aria-labelledby="item-spec-title">
+        <h3 id="item-spec-title">المواصفات والتنفيذ — كل جزء على حدة <small>(للمنفذ والورش)</small></h3>
+        <div class="item__spec-scroll">
+          <table>
+            <thead><tr><th>البند</th><th>العدد في القطعة</th><th>المقاس</th><th>المادة والتشطيب</th><th>طريقة التنفيذ والتثبيت</th></tr></thead>
+            <tbody data-item-spec></tbody>
+          </table>
+        </div>
+        <ul class="item__spec-notes" data-item-notes></ul>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- a place of the event: its realistic pictures by day, from above and at night, what it is, and every item in it (nearby.js) -->
+  <dialog class="item place" data-place-dialog aria-labelledby="place-title">
+    <div class="item__head">
+      <div class="item__titles"><span class="item__event"><span data-place-kicker></span><bdi class="item__code" data-place-code dir="ltr"></bdi></span><h2 id="place-title" data-place-title></h2></div>
+      <button type="button" class="item__x" data-place-close aria-label="إغلاق">✕</button>
+    </div>
+    <div class="item__body">
+      <figure class="pv item__view" data-place-viewer></figure>
+      <div class="item__info">
+        <ul class="place__facts" data-place-facts></ul>
+        <div class="place__text" data-place-text></div>
+        <button type="button" class="btn btn--primary" data-place-go>اذهب إلى هذا المكان في النموذج</button>
+      </div>
+      <section class="place__items" aria-labelledby="place-items-title">
+        <h3 id="place-items-title">العناصر في هذا المكان <small data-place-n></small></h3>
+        <p class="place__hint">اضغط أي عنصر لترى صوره الواقعية ومقاساته ومواصفات تنفيذه.</p>
+        <div class="place__grid" data-place-items></div>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- bottom left: what is in the place you are looking at, as a deck of cards — the place itself on top, then each item.
+       Desktop: the pointer on it fans the cards out, a click opens one. Phone: a tap opens the place's panel (nearby.js) -->
+  <section class="here" data-here hidden aria-labelledby="here-title">
+    <div class="here__deck" data-here-deck>
+      <div class="here__row" data-here-row dir="ltr"></div>
+    </div>
+  </section>
+
   <noscript><p class="noscript">يحتاج هذا النموذج إلى تفعيل JavaScript. <a href="assets/park/ground_lo.jpg">افتح مخطط الحديقة</a>.</p></noscript>
 
-  <script type="module" src="assets/js/main.js?v=226"></script>
+  <script type="module" src="assets/js/main.js?v=380"></script>
 </body>
 </html>

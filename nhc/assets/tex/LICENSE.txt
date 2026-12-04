@@ -1,0 +1,9 @@
+Texture images in this folder are CC0 (public domain), free for commercial use, no attribution required:
+- asphalt_*, sand_*, track_*, pebbles_*, plaster_*, stucco_*: Poly Haven (polyhaven.com) — asphalt_floor, dense_sand, rubberized_track, clean_pebbles, clay_plaster, white_stucco
+- grass_*: ambientCG (ambientcg.com) — Grass001
+Resized and recompressed for the web; colours are matched to the site photos in the browser.
+Added 2026-12-02 (CC0, Poly Haven, polyhaven.com): stone_tiles_02 (stamped), rectangular_paving (pavers), large_floor_tiles_02 (plaza),
+precast_stone_paving (plotstone), wood_chips (mulch), white_sandstone_bricks (seatwall), concrete_floor_01 (kerb), palm_bark (palmbark).
+Added 2026-12-02 (CC0, Poly Haven): wood_planks (wood) for bench tops, kiosks and decks.
+Added 2026-12-02 (CC0, Poly Haven 3D plant scans): leaves/ shrub_04, shrub_02, periwinkle_plant, flower_gazania — single leaves and flowers cut out in the browser (leaf-photos.js) for the shrubs, beds and trees.
+Added 2026-12-03 (CC0, ambientCG, ambientcg.com): Grass004 (lawn) — the kept lawns; Grass001 stays on the artificial turf.

@@ -3,10 +3,10 @@
 // Every route is built from roads.js (the same lines the roads are drawn from) or from lanes read off the plan.
 // Cars keep their distance from the one ahead. Moving cars carry their own soft shadow.
 // The same module draws the arrival route: moving chevrons on the road, and direction signs.
-import { buildTrafficControl } from './traffic-control.js?v=4';
-import { makePeople } from './people.js?v=21';
+import { buildTrafficControl } from './traffic-control.js?v=6';
+import { makePeople } from './people.js?v=44';
 import { HIGHWAY, HW_OFFSET, RING, RING_OFFSET, ROUNDABOUT, WEST_NORTH, PARKING, PLAN_LANES, MOSQUE_LOT, lane, viaRoundabout, bays, fillet } from './roads.js?v=17';
-import { carGeometry, CAR_KINDS } from './vehicles.js?v=4';
+import { carGeometry, CAR_KINDS } from './vehicles.js?v=5';
 
 const PAINT = ['#f2f2f0', '#f2f2f0', '#c9ccd0', '#1c1d20', '#8d9196', '#5b6066', '#e8e4da', '#24324a', '#7a1f22', '#b9b2a4'];
 
@@ -422,7 +422,7 @@ export function buildRouteGuide(api, routes, { mergeGeometries }) {
     const board = new THREE.Mesh(new THREE.BoxGeometry(5, 2.5, 0.14).translate(0, 4.4, 0), [back, back, back, back, face, back]);
     board.castShadow = true; o.add(board);
   };
-  sign(178, -100, [217, -150], [['فعالية: مواقف VIP والزوار', '↓', '#ffffff'], ['مركز مبيعات NHC', 'P', '#ffd75e']]);
+  // (the board over the highway at (178, -100) was taken away: client, 4 Dec, not needed; the arrows lead the way)
   sign(-15.6, 55.3, [4, 40], [['مواقف كبار الزوار', 'P', '#ff8f8f'], ['VIP فقط', '↗', '#ffffff']]);
   sign(-151.5, -62, [-146, -95], [['مواقف الجامع', 'P', '#ffd75e'], ['للزوار', '↘', '#ffffff']]);
   kit.refreshNight();

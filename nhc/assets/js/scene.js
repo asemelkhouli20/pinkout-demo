@@ -5,17 +5,24 @@
 import * as THREE from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
-import { surfaceArray, groundMaterial } from './surfaces.js?v=4';
-import { makePeople } from './people.js?v=21';
-import { buildVegetation } from './vegetation.js?v=5';
-import { buildVillas } from './buildings.js?v=1';
-import { buildSurroundings } from './context.js?v=27';
-import { buildPlayground } from './playground.js?v=4';
-import { fixGround } from './ground-fix.js?v=8';
-import { buildTheatre } from './theatre.js?v=3';
-import { buildFitnessCourt, nightLights } from './fitness-court.js?v=11';
+import { surfaceArray, groundMaterial, dressMaterial, softLabels } from './surfaces.js?v=20';
+import { makePeople } from './people.js?v=44';
+import { buildVegetation } from './vegetation.js?v=26';
+import { buildVillas } from './buildings.js?v=2';
+import { buildSurroundings } from './context.js?v=30';
+import { buildPlayground } from './playground.js?v=5';
+import { fixGround } from './ground-fix.js?v=28';
+import { buildTheatre } from './theatre.js?v=4';
+import { buildFitnessCourt, nightLights, rebuilt } from './fitness-court.js?v=32';
 import { makeCourtLight } from './court-light.js?v=3';
-import { carMaterials, addCars } from './vehicles.js?v=4';
+import { carMaterials, addCars } from './vehicles.js?v=5';
+import { createSky } from './sky.js?v=8';
+import { createPost } from './post.js?v=6';
+import { turfSurface } from './turf.js?v=2';
+import { warpGroundTile } from './track-true.js?v=1';
+import { agreeWithPaving, kerbsAlongPaving, keepDrawnKerb } from './beds-true.js?v=4';
+import { liftPaint, paintGeometry, courtLines, fadeThin } from './paint-lines.js?v=3';
+import { createLightMap } from './lightmap.js?v=2';
 
 export const HEIGHTS = {
   curb: 0.15, salesCenter: 12, villa: 9, pole: 5.5, flood: 10, padelFlood: 6.5, bollard: 1.0, bench: 0.45, seatWall: 0.5,
@@ -46,6 +53,12 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   scene.fog = new THREE.Fog('#dfe7ec', 450, 1400);
   const camera = new THREE.PerspectiveCamera(42, 1, 0.3, 3000);
   camera.position.set(0, 220, 260);
+  // the realistic look (post.js) on computers; phones draw straight to the screen. ?hq=0 turns it off for testing
+  const HQ = !coarse && !/[?&]hq=0/.test(location.search) && renderer.capabilities.isWebGL2;
+  const post = HQ ? createPost(THREE, renderer, scene, camera) : null;
+  // a photographed material over a drawn one (desktop): colour kept, grain and relief real (surfaces.js)
+  const real = (m, name, hex, o = {}) => (coarse ? m : dressMaterial(THREE, m, name, hex, { aniso: renderer.capabilities.getMaxAnisotropy(), ...o }));
+  const draw = () => { if (post) post.render(time.value); else renderer.render(scene, camera); };
 
   const hemi = new THREE.HemisphereLight('#eef4ff', '#b7a684', 1.1);
   const sun = new THREE.DirectionalLight('#fff3df', 2.4);
@@ -58,7 +71,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   const group = (name) => { const g = new THREE.Group(); scene.add(g); layers[name] = g; return g; };
   const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...extra });
   const nightMats = [];   // materials whose emissive switches on at night: [material, nightIntensity]
-  const glow = (m, k) => { nightMats.push([m, k]); m.emissiveIntensity = 0; return m; };
+  const glow = (m, k) => { nightMats.push([m, k]); m.emissiveIntensity = 0; m.userData.glowK = k; return m; };   // glowK: event3d mergeStatic tells glowing twins apart
   const courtLight = makeCourtLight(THREE, nightLights());   // the night light round the fitness court (court-light.js)
   const rnd = mulberry(7);
   const carMats = carMaterials(THREE, glow);   // shared by the street cars and the events' vehicles
@@ -69,8 +82,10 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   const PV = park.paving, LM = PV?.levelMap, LOWY = LM ? -PV.low : 0;
   const mound = park.mound;   // the raised lawn in the kids' zone (mound.js)
   const yAt = (x, z) => groundAt0(x, z) + (mound ? mound.at(x, z) : 0);
+  const TW = park.trackWarp;
   const groundAt0 = (x, z) => {
     if (!LM) return 0;
+    if (TW) { const [dx, dz] = TW.at(x, z); x -= dx; z -= dz; }   // the levels beside the track moved with it
     const i = Math.floor((x - R.x0) * PV.level.pxPerMetre), j = Math.floor((z - R.z0) * PV.level.pxPerMetre);
     if (i < 0 || j < 0 || i >= LM.w || j >= LM.h) return LOWY;
     return LM.up[j * LM.w + i] ? 0 : LOWY;
@@ -100,7 +115,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   if (voidTex) { voidTex.colorSpace = THREE.NoColorSpace; voidTex.flipY = false; }
   const cutVoid = (m) => {
     if (!voidTex) return m;
-    const prev = m.onBeforeCompile;
+    const prev = m.onBeforeCompile, baseKey = m.customProgramCacheKey();
     m.onBeforeCompile = (sh, r) => {
       prev?.call(m, sh, r);
       sh.uniforms.voidMap = { value: voidTex };
@@ -112,7 +127,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D voidMap; uniform vec4 voidBox;')
         .replace('void main() {', 'void main() {\n  if (texture2D(voidMap, (vWPos.xz - voidBox.xy) / voidBox.zw).r > 0.5) discard;');
     };
-    const key = 'void' + (prev ? prev.toString().length : 0);
+    const key = baseKey + '|void' + (prev ? prev.toString().length : 0);
     m.customProgramCacheKey = () => key;
     return m;
   };
@@ -128,10 +143,18 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   // phones: one 6 px/m sheet; elsewhere four 16 px/m tiles (sharp at eye level)
   const tiles = coarse ? [[0, 0, 1, 'assets/park/ground_lo.jpg?v=6']] : [0, 1].flatMap((j) => [0, 1].map((i) => [i, j, 2, `assets/park/ground_hi_${i}_${j}.jpg?v=6`]));
   let loaded = 0;
+  const paintMat = fadeThin(std('#e6e9e4', { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0.1);   // far lines fade, never flash
   const loader = new THREE.TextureLoader();
   // real surface textures (pavers, stamped stone, pebbles, grass…) on the drawn surface types — not on phones
   const details = coarse ? null : surfaceArray(THREE, renderer);
+  // the four desktop tiles come already corrected (court, track edge, paint lifted into strips, picture agreeing with
+  // the paving): that pixel work took 11 s of the page's opening on every visit. ?rebake runs it again in the browser
+  // and hands the results to window.__groundBake (nhc/_bake/ground-bake.md) when the drawing or those modules change
+  const BAKED = !coarse && !/[?&]rebake\b/.test(location.search);
+  const bakedStrips = BAKED ? fetch('assets/park/ground_strips.json?v=1').then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  if (!BAKED && !coarse) window.__groundBake = [];
   tiles.forEach(([i, j, n, url]) => {
+    if (BAKED) url = `assets/park/ground_hb_${i}_${j}.jpg?v=1`;
     const w = RW / n, d = RD / n;
     const tile = new THREE.Mesh(new THREE.PlaneGeometry(w, d), std('#ffffff', { roughness: 0.95 }));
     tile.rotation.x = -Math.PI / 2; tile.position.set(R.x0 + w * (i + 0.5), LOWY, R.z0 + d * (j + 0.5)); tile.receiveShadow = true;
@@ -140,22 +163,56 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     const slab = LM ? pavingTop(PV.tops.filter((t) => n === 1 || (t.i === i && t.j === j)), R.x0 + w * i, R.z0 + d * j, w, d) : null;
     const done = () => { const part = ++loaded / tiles.length; built.then(() => { api.dirty(); onProgress?.(part); }); };
     const colour = new Promise((res) => loader.load(url, res, undefined, () => res(null)));
-    const kinds = details ? new Promise((res) => loader.load(`assets/park/ground_id_${i}_${j}.png?v=6`, res, undefined, () => res(null))) : Promise.resolve(null);
-    Promise.all([colour, kinds]).then(([t, idt]) => {
+    const kinds = details ? new Promise((res) => loader.load(BAKED ? `assets/park/ground_ib_${i}_${j}.png?v=1` : `assets/park/ground_id_${i}_${j}.png?v=6`, res, undefined, () => res(null))) : Promise.resolve(null);
+    Promise.all([colour, kinds, bakedStrips]).then(([t, idt, S]) => {
       if (!t) { if (slab) slab.visible = true; return done(); }
+      if (BAKED) {
+        const strips = S?.[`${i}_${j}`];
+        if (strips?.length) { const m = new THREE.Mesh(paintGeometry(THREE, strips, LOWY), paintMat); m.receiveShadow = true; gGround.add(m); }
+        return finish(t, idt);
+      }
       // the fitness court is smaller than drawn, with a lawn beside it (ground-fix.js): correct the pictures as they load
-      const fixed = fixGround(t.image, idt?.image, R.x0 + w * i, R.z0 + d * j, w, d);
+      let fixed = fixGround(t.image, idt?.image, R.x0 + w * i, R.z0 + d * j, w, d), lifted = [];
+      // the ground beside the red track moves with its smoothed line, and stray red paint goes (track-true.js)
+      const cv = (im) => { if (!im) return null; if (im instanceof HTMLCanvasElement) return im; const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d', { willReadFrequently: true }).drawImage(im, 0, 0); return c; };
+      if (park.trackWarp) {
+        const pair = { colour: cv(fixed ? fixed.colour : t.image), ids: cv(fixed ? fixed.ids : idt?.image) };
+        if (warpGroundTile(pair.colour, pair.ids, R.x0 + w * i, R.z0 + d * j, w, d, park.trackWarp)) fixed = pair;
+      }
+      // painted lines as true flat strips, and the drawing's kerb lines gone: no stair-steps close up (paint-lines.js).
+      // Before the paving check below, so a kerb line's cells filled from the paving side are put right by it
+      if (idt) {
+        const pair = { colour: cv(fixed ? fixed.colour : t.image), ids: cv(fixed ? fixed.ids : idt.image) };
+        const strips = liftPaint(pair.colour, pair.ids, R.x0 + w * i, R.z0 + d * j, w, d, { courts: [park.pitch, ...park.padel] });
+        lifted = strips || [];
+        if (strips) {
+          fixed = pair;
+          if (strips.length) { const m = new THREE.Mesh(paintGeometry(THREE, strips, LOWY), paintMat); m.receiveShadow = true; gGround.add(m); }
+        }
+      }
+      // the picture agrees with the raised paving: no soil on the paving, no paving in the beds (beds-true.js)
+      if (LM && idt) {
+        const pair = { colour: cv(fixed ? fixed.colour : t.image), ids: cv(fixed ? fixed.ids : idt.image) };
+        const shapes = PV.tops.filter((tp) => n === 1 || (tp.i === i && tp.j === j)).flatMap((tp) => tp.polys);
+        if (agreeWithPaving(pair.colour, pair.ids, R.x0 + w * i, R.z0 + d * j, w, d, shapes)) fixed = pair;
+      }
       if (fixed) { t.image = fixed.colour; t.needsUpdate = true; if (fixed.ids) { idt.image = fixed.ids; idt.needsUpdate = true; } }
+      window.__groundBake?.push({ i, j, colour: cv(t.image), ids: cv(idt?.image), strips: lifted });
+      finish(t, idt);
+    });
+    function finish(t, idt) {
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
       if (idt) {
         idt.colorSpace = THREE.NoColorSpace; idt.generateMipmaps = false;
         idt.minFilter = idt.magFilter = THREE.NearestFilter;
-        tile.material = cutVoid(groundMaterial(THREE, { map: t, idMap: idt, details }));
+        // the edges between surfaces as smooth curves (surfaces.js softLabels), worked out once on the GPU
+        const softIds = softLabels(THREE, renderer, idt); idt.dispose();
+        tile.material = cutVoid(groundMaterial(THREE, { map: t, idMap: softIds, details, macro: !coarse }));
       } else { tile.material.map = t; cutVoid(tile.material); tile.material.needsUpdate = true; }
       courtLight.patch(tile.material);
       if (slab) { slab.material = tile.material; slab.visible = true; }
       tile.visible = true; done();
-    });
+    }
   });
 
   function pavingTop(tops, x0, z0, w, d) {
@@ -181,8 +238,10 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     const quad = (o, a, b, c, d, y) => { const n = o.p.length / 3; o.p.push(a[0], y, a[1], b[0], y, b[1], c[0], y, c[1], d[0], y, d[1]); o.i.push(n, n + 2, n + 1, n, n + 3, n + 2, n, n + 1, n + 2, n, n + 2, n + 3); };   // both windings: always seen from above
     lanes.forEach((L, li) => {
       const n = L.length; if (n < 2) return;
+      const closed = n > 8 && Math.hypot(L[0][0] - L[n - 1][0], L[0][1] - L[n - 1][1]) < 0.05;   // a whole loop: no ends
+      const at = (k) => (closed ? L[((k % (n - 1)) + (n - 1)) % (n - 1)] : L[Math.max(0, Math.min(n - 1, k))]);
       // unit normals, averaged over neighbouring segments (smooth offsets on curves)
-      const N = L.map((_, k) => { const [ax, az] = L[Math.max(0, k - 2)], [bx, bz] = L[Math.min(n - 1, k + 2)], l = Math.hypot(bx - ax, bz - az) || 1; return [-(bz - az) / l, (bx - ax) / l]; });
+      const N = L.map((_, k) => { const [ax, az] = at(k - 2), [bx, bz] = at(k + 2), l = Math.hypot(bx - ax, bz - az) || 1; return [-(bz - az) / l, (bx - ax) / l]; });
       const off = (k, d) => [L[k][0] + N[k][0] * d, L[k][1] + N[k][1] * d];
       for (let k = 0; k + 1 < n; k++) {
         quad(surf, off(k, -hw), off(k, hw), off(k + 1, hw), off(k + 1, -hw), 0.008);
@@ -195,7 +254,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
         if (k % 6 < 2 && !plain) quad(dash, off(k, -0.03), off(k, 0.03), off(k + 1, 0.03), off(k + 1, -0.03), 0.011);   // 0.6 m marks every 1.8 m
       }
       // round ends, so branches meet the main loop without a step
-      for (const [k, dir] of [[0, -1], [n - 1, 1]]) {
+      for (const [k, dir] of closed ? [] : [[0, -1], [n - 1, 1]]) {
         const [cx, cz] = L[k], ang0 = Math.atan2(N[k][1], N[k][0]);
         const steps = 12, sgn = dir > 0 ? -1 : 1;
         for (let q = 0; q < steps; q++) {
@@ -215,9 +274,9 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
       return gg;
     };
     const flat = (o, mat) => { const m = new THREE.Mesh(geo(o, 1.6), mat); m.receiveShadow = true; g.add(m); return m; };
-    flat(surf, paved ? std('#cdbfa6', { roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) : std('#ffffff', { map: rubberTexture(renderer), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    flat(surf, paved ? real(std('#cdbfa6', { roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'plaza', '#cdbfa6', { repeat: 0.8 }) : real(std('#ffffff', { map: rubberTexture(renderer), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'track', '#a9604f', { repeat: 1.6, contrast: 0.8 }));
     if (paved) return g;
-    flat(edge, std('#9a968e', { roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    flat(edge, real(std('#9a968e', { roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 'kerb', '#9a968e', { repeat: 1.2, contrast: 0.7 }));
     flat(dash, std('#c9beb2', { roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     return g;
   }
@@ -254,10 +313,21 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   const gCurbs = group('curbs');
   if (LM) {
     // precast concrete kerb, 15 cm wide, around every paving outline: from the lawn / road up to 1 cm proud of the paving
-    const kerbGeo = new THREE.ExtrudeGeometry(PV.kerbs.map(shapeOfRings), { depth: PV.low + 0.012, bevelEnabled: false, curveSegments: 1 });
-    kerbGeo.rotateX(-Math.PI / 2).translate(0, LOWY, 0);
-    const kerb = new THREE.Mesh(kerbGeo, std('#d3cdc0', { roughness: 0.9 }));
-    kerb.castShadow = false; kerb.receiveShadow = true; gCurbs.add(kerb);   // 15 cm: its shadow is not worth a second pass
+    // the drawing's kerbs only where they part lawn from beds; along every paving edge one continuous kerb (beds-true.js)
+    const kerbMat = real(std('#d3cdc0', { roughness: 0.9 }), 'kerb', '#d3cdc0', { repeat: 0.8, contrast: 0.7 });
+    const drawn = [];   // the drawing's own kerb pieces (broken stubs, lines through lawns) are not built (client, 2 Dec 2026)
+    if (drawn.length) {
+      const kerbGeo = new THREE.ExtrudeGeometry(drawn.map(shapeOfRings), { depth: PV.low + 0.012, bevelEnabled: false, curveSegments: 1 });
+      kerbGeo.rotateX(-Math.PI / 2).translate(0, LOWY, 0);
+      const kerb = new THREE.Mesh(kerbGeo, kerbMat); kerb.receiveShadow = true; gCurbs.add(kerb);
+    }
+    const TWk = park.trackWarp;
+    const edgeKerb = new THREE.Mesh(kerbsAlongPaving(THREE, PV.tops, {
+      lowY: LOWY, R,
+      cuts: [['x', R.x0 + RW / 2], ['z', R.z0 + RD / 2], ['x', R.x0], ['x', R.x1], ['z', R.z0], ['z', R.z1]],
+      skip: (x, z) => (!!TWk && TWk.distToTrack(x, z) < TWk.hw + 0.15) || rebuilt(x, z),   // the track has its own edge; the fitness court's ground is rebuilt (its old kerbs crossed the lawn)
+    }), kerbMat);
+    edgeKerb.receiveShadow = true; gCurbs.add(edgeKerb);
     // the red jogging track (site photos): one smooth rubber ribbon of constant width around its centre line, a thin
     // grey concrete edge on both sides, and a faint dashed lane line — vector geometry, so the edges stay true curves
     // The strip between the villa rows north of the park is hatched like the track in the drawing, but on the ground
@@ -270,7 +340,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
       gCurbs.add(buildTrack(PV.lanes.filter(northStreet), (PV.trackW || 2.62) / 2 + 0.25, true));
     }
   } else {
-    const curbMat = std('#d6d1c6');
+    const curbMat = real(std('#d6d1c6'), 'kerb', '#d6d1c6', { repeat: 0.8, contrast: 0.7 });
     gCurbs.add(segBoxes(park.curbs, { h: HEIGHTS.curb, t: 0.15, material: curbMat, cast: false }));
     gCurbs.add(segBoxes(park.roadEdges, { h: HEIGHTS.curb + 0.01, t: 0.14, material: curbMat, cast: false }));
   }
@@ -287,11 +357,19 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   const P = HEIGHTS.pole;
   gLights.add(instances(mergeGeometries([new THREE.CylinderGeometry(0.07, 0.1, P, 10).translate(0, P / 2, 0), new THREE.CylinderGeometry(0.16, 0.2, 0.4, 10).translate(0, 0.2, 0)]), poleMat, park.poles, ([x, z]) => tmp.position.set(x, yAt(x, z), z)));
   gLights.add(instances(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 20).translate(0, P + 0.05, 0), lampMat, park.poles, ([x, z]) => tmp.position.set(x, yAt(x, z), z)));
-  const bollardMat = std('#5b4635', { metalness: 0.3, roughness: 0.5 });
+  // a square post with rounded edges (sharp box edges read as computer graphics; real extrusions catch the light on a radius)
+  const roundPost = (w, h, r) => {
+    const sh = new THREE.Shape(), a = w / 2 - r;
+    sh.moveTo(-a, -w / 2); sh.lineTo(a, -w / 2); sh.absarc(a, -a, r, -Math.PI / 2, 0); sh.lineTo(w / 2, a); sh.absarc(a, a, r, 0, Math.PI / 2);
+    sh.lineTo(-a, w / 2); sh.absarc(-a, a, r, Math.PI / 2, Math.PI); sh.lineTo(-w / 2, -a); sh.absarc(-a, -a, r, Math.PI, Math.PI * 1.5);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h - 0.012, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.006, bevelSegments: 2, curveSegments: 3 });
+    g.rotateX(-Math.PI / 2); g.computeVertexNormals(); return g;
+  };
+  const bollardMat = std('#3e352d', { metalness: 0.55, roughness: 0.42 });   // powder-coated dark bronze aluminium, as in the photos
   const slotMat = glow(std('#2a2420', { emissive: '#ffc77a' }), 2.5);
   const bollardList = [...park.bollards, ...park.bollardsDrawn.map(([x, z]) => [x, z])];
   const bollardTurn = bollardList.map(() => rnd() * 3);   // the same turn for the post and its light slot
-  gLights.add(instances(new THREE.BoxGeometry(0.16, HEIGHTS.bollard, 0.16).translate(0, HEIGHTS.bollard / 2, 0), bollardMat, bollardList, ([x, z], i) => { tmp.position.set(x, yAt(x, z), z); tmp.rotation.y = bollardTurn[i]; }));
+  gLights.add(instances((coarse ? new THREE.BoxGeometry(0.16, HEIGHTS.bollard, 0.16).translate(0, HEIGHTS.bollard / 2, 0) : roundPost(0.16, HEIGHTS.bollard, 0.025)), bollardMat, bollardList, ([x, z], i) => { tmp.position.set(x, yAt(x, z), z); tmp.rotation.y = bollardTurn[i]; }));
   gLights.add(instances(new THREE.BoxGeometry(0.1, 0.35, 0.02).translate(0, 0.65, 0.085), slotMat, bollardList, ([x, z], i) => { tmp.position.set(x, yAt(x, z), z); tmp.rotation.y = bollardTurn[i]; }, { cast: false }));
   gLights.add(instances(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 10).translate(0, 0.03, 0), glow(std('#333', { emissive: '#ffd59a' }), 2), park.uplights, ([x, z]) => tmp.position.set(x + 0.4, yAt(x + 0.4, z), z), { cast: false }));
 
@@ -301,7 +379,10 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   const poolSets = [
     [park.poles, 10, '#ffe6bd', 0.22], [bollardList, 2.4, '#ffc888', 0.32], [park.uplights, 2.0, '#ffd9a0', 0.28],
   ];
-  poolSets.forEach(([list, r, c, o]) => gPools.add(instances(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: poolTex, color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false }), list, ([x, z]) => { tmp.position.set(x, 0.03 + yAt(x, z), z); tmp.scale.set(r * 2, 1, r * 2); }, { cast: false })));
+  // desktop: the lamps' light is painted into a map every lit surface reads (lightmap.js); phones keep the soft discs
+  const lightMap = coarse ? null : createLightMap(THREE);
+  if (lightMap) poolSets.forEach(([list, r, c, o]) => lightMap.add('park', list.map(([x, z]) => [x, z, r]), c, o));
+  else poolSets.forEach(([list, r, c, o]) => gPools.add(instances(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: poolTex, color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false }), list, ([x, z]) => { tmp.position.set(x, 0.03 + yAt(x, z), z); tmp.scale.set(r * 2, 1, r * 2); }, { cast: false })));
   // glowing lamp heads (the bright discs you see in the night photos)
   const halo = new THREE.Points(new THREE.BufferGeometry().setFromPoints(park.poles.map(([x, z]) => new THREE.Vector3(x, P + 0.02 + yAt(x, z), z))),
     new THREE.PointsMaterial({ map: poolTex, color: '#fff3dc', size: 2.6, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -323,17 +404,17 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     wallCap.push(extrudeGeo(s.poly, hi + HEIGHTS.seatWall - 0.07, 0.07));
   }
   const addMerged = (list, m, cast = true) => { if (!list.length) return; const mesh = new THREE.Mesh(mergeGeometries(list), m); mesh.castShadow = cast; mesh.receiveShadow = true; gFurn.add(mesh); };
-  addMerged(benchBase, std('#ebe7df'));
-  addMerged(benchTop, std('#a8794c'));
+  addMerged(benchBase, real(std('#ebe7df'), 'kerb', '#ebe7df', { repeat: 1, contrast: 0.6 }));
+  addMerged(benchTop, real(std('#a8794c'), 'wood', '#a07047', { repeat: 1, contrast: 0.9 }));   // hardwood slats
   stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping; stoneTex.repeat.set(0.6, 1.6);
-  addMerged(wallBody, std('#ffffff', { map: stoneTex, roughness: 0.95 }));
-  addMerged(wallCap, std('#6b6e70', { roughness: 0.7 }));   // charcoal granite coping (photos)
+  addMerged(wallBody, real(std('#ffffff', { map: stoneTex, roughness: 0.95 }), 'seatwall', '#c9ad7f', { repeat: 0.8, normal: 1.3 }));
+  addMerged(wallCap, real(std('#6b6e70', { roughness: 0.7 }), 'kerb', '#6b6e70', { repeat: 1, contrast: 0.6, normal: 0.5, rough: 0.6 }));   // charcoal granite coping (photos)
   addMerged(wallLed, glow(std('#6b6e70', { emissive: '#ffcc80' }), 3), false);
-  addMerged(tier, std('#d8ccb5'));
+  addMerged(tier, real(std('#d8ccb5'), 'plaza', '#d8ccb5', { repeat: 0.5 }));
   // the Roman theatre (deck p. 39, the client's photo): rings of seats rising around the round lawn, built from the
   // drawn tier rings — each ring band where the drawing has tier lines becomes a step, 0.45 m higher than the last
   const amphi = buildAmphitheatre(park.tierSegs || []);
-  if (amphi) buildTheatre({ THREE, g: gFurn, pools: gPools, poolTex, amphi, lowY: LOWY, std, glow, mergeGeometries, rnd, yAt, aniso: renderer.capabilities.getMaxAnisotropy() });
+  if (amphi) buildTheatre({ THREE, g: gFurn, pools: gPools, poolTex, lightMap, amphi, lowY: LOWY, std, glow, mergeGeometries, rnd, yAt, aniso: renderer.capabilities.getMaxAnisotropy() });
   gFurn.add(instances(new THREE.CylinderGeometry(0.25, 0.22, 0.9, 12).translate(0, 0.45, 0), std('#3d4247'), park.bins, ([x, z]) => tmp.position.set(x, yAt(x, z), z)));
   // wheel stops: the drawing gives each as a box round a slanted bar; each is drawn as the bar itself (1.8 m long, laid
   // along its row), and white bay lines run from between two stops out to the aisle
@@ -361,8 +442,27 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   /* ---------- sport: padel courts, 5-a-side pitch, fitness stations ---------- */
   const gSport = group('sport');
   const frameMat = std('#1f2326', { metalness: 0.5, roughness: 0.4 });
-  const meshMat = std('#1f2a24', { transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#cfe6f2', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+  // welded wire mesh, 5 cm squares, as on the real courts (it was a smoked sheet that read as a wall of glass: client,
+  // 2026-12-04 «ازل لوح الزجاج»): a see-through picture of the wires, repeated per metre
+  const wireTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 64, 5); x.fillRect(0, 0, 5, 64);
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
+  })();
+  const meshMat = std('#1b201e', { alphaMap: wireTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, metalness: 0.4, roughness: 0.6 });
+  const wire = (segs, { h, y = 0 }) => {
+    const pos = [], uv = [];
+    for (const [a, b, c, d] of segs) {
+      const len = Math.hypot(c - a, d - b), u = len * 20, v = h * 20;
+      pos.push(a, y, b, c, y, d, c, y + h, d, a, y, b, c, y + h, d, a, y + h, b); uv.push(0, 0, u, 0, u, v, 0, 0, u, v, 0, v);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, meshMat); m.receiveShadow = true; return m;
+  };
+  // clear toughened glass: only a faint tint and the sky in it
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#e4f0f4', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide });
+  const netMat = std('#0c0c0c', { alphaMap: wireTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.8 });
+  const tapeMat = std('#f4f4f0', { roughness: 0.6 });
   const floodHead = glow(std('#e9eef2', { emissive: '#eaf3ff' }), 3);
   const floods = [];
   park.padel.forEach((c) => {
@@ -373,19 +473,30 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
       [[-W, -L, -W, -L + 2], HEIGHTS.padelGlass, glassMat, 0], [[W, -L, W, -L + 2], HEIGHTS.padelGlass, glassMat, 0],
       [[-W, L - 2, -W, L], HEIGHTS.padelGlass, glassMat, 0], [[W, L - 2, W, L], HEIGHTS.padelGlass, glassMat, 0],
       [[-W, -L + 2, -W, L - 2], 3, meshMat, 0], [[W, -L + 2, W, L - 2], 3, meshMat, 0],
-    ].forEach(([seg, h, m, y]) => g.add(segBoxes([seg], { h, t: m === glassMat ? 0.012 : 0.03, y, material: m, cast: false })));
+    ].forEach(([seg, h, m, y]) => g.add(m === glassMat ? segBoxes([seg], { h, t: 0.012, y, material: m, cast: false }) : wire([seg], { h, y })));
     const posts = []; for (let k = -L; k <= L + 0.01; k += 2) posts.push([-W, k], [W, k]);
     for (let k = -W + 2; k < W; k += 2) posts.push([k, -L], [k, L]);
     g.add(instances(unitBox, frameMat, posts, ([x, z]) => { tmp.position.set(x, 0, z); tmp.scale.set(0.08, HEIGHTS.padelMesh, 0.08); }));
-    g.add(segBoxes([[-W, 0, W, 0]], { h: 0.9, t: 0.02, material: std('#151515', { transparent: true, opacity: 0.75 }) }));
+    // the net: black see-through mesh, a white tape along the top, a post at each side wall (it was a dark band)
+    const net = wire([[-W, 0, W, 0]], { h: 0.84, y: 0.02 }); net.material = netMat; g.add(net);
+    g.add(segBoxes([[-W, 0, W, 0]], { h: 0.06, t: 0.03, y: 0.84, material: tapeMat, cast: false }));
+    g.add(instances(unitBox, frameMat, [[-W + 0.06, 0], [W - 0.06, 0]], ([x, z]) => { tmp.position.set(x, 0, z); tmp.scale.set(0.09, 0.95, 0.09); }));
     gSport.add(g);
     [[-W - 0.3, -L / 2], [W + 0.3, -L / 2], [-W - 0.3, L / 2], [W + 0.3, L / 2]].forEach(([a, b]) => {
       const ca = Math.cos(c.angle), sa = Math.sin(c.angle); floods.push([c.x + ca * a - sa * b, c.z + sa * a + ca * b, HEIGHTS.padelFlood]);
     });
   });
   const pitch = park.pitch;
+  // artificial turf on the pitch (green, banded) and the padel courts (blue, sand infill): desktop only
+  if (!coarse) {
+    const aniso = renderer.capabilities.getMaxAnisotropy();
+    gSport.add(turfSurface(THREE, pitch, { kind: 'pitch', aniso }));
+    park.padel.forEach((c) => gSport.add(turfSurface(THREE, c, { kind: 'padel', aniso })));
+  }
+  // the pitch and padel markings as true lines and circles (the surface map's 6 cm cells drew them in steps)
+  if (details) { const lines = new THREE.Mesh(courtLines(THREE, { pitch, padel: park.padel }, 0.004), fadeThin(std('#f2f4f0', { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0.08)); lines.receiveShadow = true; gSport.add(lines); }
   const pr = rectPts(pitch, 0.3, 0.3);
-  gSport.add(segBoxes(loop4(pr), { h: HEIGHTS.fence, t: 0.03, material: meshMat, cast: false }));
+  gSport.add(wire(loop4(pr), { h: HEIGHTS.fence }));
   const fencePosts = [];
   loop4(pr).forEach(([a, b, c, d]) => { const n = Math.ceil(Math.hypot(c - a, d - b) / 2.5); for (let k = 0; k < n; k++) fencePosts.push([a + (c - a) * k / n, b + (d - b) * k / n]); });
   gSport.add(instances(unitBox, std('#2e4a36', { metalness: 0.4 }), fencePosts, ([x, z]) => { tmp.position.set(x, 0, z); tmp.scale.set(0.07, HEIGHTS.fence, 0.07); }));
@@ -397,8 +508,16 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   rectPts(pitch, 1.2, 0.5).forEach(([x, z]) => floods.push([x, z, HEIGHTS.flood]));
   gSport.add(instances(new THREE.CylinderGeometry(0.1, 0.14, 1, 8).translate(0, 0.5, 0), poleMat, floods, ([x, z, h]) => { tmp.position.set(x, yAt(x, z), z); tmp.scale.set(1, h, 1); }));
   gSport.add(instances(new THREE.BoxGeometry(0.9, 0.15, 0.5), floodHead, floods, ([x, z, h]) => { tmp.position.set(x, h + yAt(x, z), z); tmp.rotation.set(0.5, Math.atan2(pitch.x - x, pitch.z - z), 0); }, { cast: false }));
-  gPools.add(instances(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: poolTex, color: '#8796ad', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }),
-    [[pitch.x, pitch.z, 26], ...park.padel.map((c) => [c.x, c.z, 20])], ([x, z, r]) => { tmp.position.set(x, 0.035, z); tmp.scale.set(r * 1.6, 1, r * 1.6); }, { cast: false }));
+  // the floodlights' light on the turf and the courts. On desktop it goes into the light map, multiplied by the
+  // surface's own colour; the old additive disc laid a pale blue-grey film over them (client, 2026-12-04:
+  // «ما خطب الملعب المفروض هو عشب صناعي»)
+  if (lightMap) {
+    const inward = (list, cx, cz, k) => list.map(([x, z]) => [x + (cx - x) * k, z + (cz - z) * k]);
+    lightMap.add('park', inward(rectPts(pitch, 1.2, 0.5), pitch.x, pitch.z, 0.35).map(([x, z]) => [x, z, 17]), '#eef3ff', 0.42);
+    lightMap.add('park', [[pitch.x, pitch.z, 22]], '#eef3ff', 0.2);
+    park.padel.forEach((c) => lightMap.add('park', [[c.x, c.z, 13]], '#f2f6ff', 0.4));
+  } else gPools.add(instances(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: poolTex, color: '#56605a', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }),
+    [[pitch.x, pitch.z, 22], ...park.padel.map((c) => [c.x, c.z, 16])], ([x, z, r]) => { tmp.position.set(x, 0.035, z); tmp.scale.set(r * 1.6, 1, r * 1.6); }, { cast: false }));   // phones: a faint neutral wash (the blue-grey one greyed the turf)
   // the fitness court as built, the ground south of it and its equipment (satellite, the client's photos and videos)
   buildFitnessCourt({ THREE, g: gSport, std, glow, mergeGeometries, rnd, yAt, lowY: LOWY, aniso: renderer.capabilities.getMaxAnisotropy(), coarse, details, addCars, carMats });
 
@@ -429,10 +548,10 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   const box = new THREE.Group(); box.position.set(sc.x, 0, sc.z); box.rotation.y = -sc.a;
   // one picture per face, panel by panel, so the pale triangles can gather where they do on the real building
   const faceMat = (len, i) => {
-    const f = facadeTextures(len, H, 11 + i * 7, i);
-    const m = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.glow, normalMap: f.normal, normalScale: new THREE.Vector2(0.9, 0.9), emissive: '#ffb96b', roughness: 0.5, metalness: 0.35 });
+    const f = facadeTextures(len, H, 11 + i * 7, i, coarse ? 36 : 72);
+    const m = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.glow, normalMap: f.normal, roughnessMap: f.rough, normalScale: new THREE.Vector2(0.9, 0.9), emissive: '#ffb96b', roughness: 1, metalness: 0.45 });
     reflective.push(m);
-    [m.map, m.emissiveMap, m.normalMap].forEach((t) => { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; });
+    [m.map, m.emissiveMap, m.normalMap, m.roughnessMap].forEach((t) => { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; });
     return glow(m, 0.35);
   };
   // which face looks at the park (the entrance with the glass portal faces the event lawn)
@@ -449,7 +568,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
       // with a glass balustrade across it, doors below; the green NHC logo high on the copper to one side
       const portalW = Math.min(18, len * 0.42), portalH = 8.6, depth = 1.6;
       const o = new THREE.Group(); o.position.set(fx, 0, fz); o.rotation.y = rot + Math.PI; box.add(o);   // local +z looks out of the building
-      const wood = std('#2b5c48', { roughness: 0.5, metalness: 0.25 }), slab = std('#e2d6c4', { roughness: 0.8 });
+      const wood = std('#7b4a2b', { roughness: 0.5, metalness: 0.25 }), slab = std('#e2d6c4', { roughness: 0.8 });
       const part = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; o.add(m); return m; };
       for (const sx of [-1, 1]) part(new THREE.BoxGeometry(0.9, portalH + 1, depth).translate(sx * (portalW / 2 + 0.45), (portalH + 1) / 2, depth / 2 - 0.2), wood);
       part(new THREE.BoxGeometry(portalW + 1.8, 1.0, depth).translate(0, portalH + 0.5, depth / 2 - 0.2), wood);
@@ -466,8 +585,11 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
       part(new THREE.BoxGeometry(portalW * 0.5, 0.45, 1.2).translate(0, 0.22, depth + 3.2), std('#d8cbb6', { roughness: 0.9 }));
       // the logo on the copper, upper corner of this face
       const logoTex = new THREE.TextureLoader().load('assets/Logo/NHC.png'); logoTex.colorSpace = THREE.SRGBColorSpace; logoTex.anisotropy = 8;
-      const logo = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.2), glow(new THREE.MeshStandardMaterial({ map: logoTex, transparent: true, alphaTest: 0.25, roughness: 0.6, emissive: '#2fa86a', emissiveMap: logoTex }), 0.9));
-      logo.position.set(len / 2 - 5.2, H - 2.6, 0.06); o.add(logo);
+      // a lit sign: dark-green letters by day; at night the letters themselves light green, crisp, with no glow
+      // spilling round them (client, 2026-12-04: «اريده ان يضئ … اخضر», then «فقط الشعار يضئ ليس متوهجا هكذا»). Its
+      // brightness stays under the night bloom threshold (post.js 1.1), so it does not bleed into a halo
+      const logo = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.2), glow(new THREE.MeshStandardMaterial({ map: logoTex, transparent: true, alphaTest: 0.25, roughness: 0.55, metalness: 0.15, emissive: '#2fd07f' }), 1.15));
+      logo.position.set(len / 2 - 5.2, H - 2.6, 0.08); o.add(logo);
       box.userData.entrance = new THREE.Vector3(fx * 1.4, 0, fz * 1.4);
     }
   });
@@ -511,10 +633,12 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     if (!list.length) continue;
     const m = new THREE.Mesh(mergeGeometries(list), roofMats[k]); m.castShadow = k !== 'fan' && k !== 'glass'; m.receiveShadow = true; box.add(m);
   }
-  if (LM) box.add(new THREE.Mesh(new THREE.BoxGeometry(sc.w + 0.4, PV.low, sc.l + 0.4).translate(0, -PV.low / 2 - 0.035, 0), std('#9a8f80')));   // top under the paving, never level with it   // plinth down to the low ground
+  // plinth under the building: its top just below the beds (client, 2 Dec 2026: at -3.5 cm it covered the planted beds
+  // under the canopy with a bare taupe floor, the shrubs sunk in it)
+  if (LM) box.add(new THREE.Mesh(new THREE.BoxGeometry(sc.w + 0.4, 0.3, sc.l + 0.4).translate(0, -PV.low - 0.012 - 0.15, 0), std('#9a8f80')));
   gBuild.add(box);
   // villas (assets/js/buildings.js): modern Najdi townhouses on the drawn footprints, plot walls and gates
-  const villas = buildVillas(THREE, { park, rnd, mergeGeometries, glow, orientedRect, lowY: LOWY, aniso: renderer.capabilities.getMaxAnisotropy() });
+  const villas = buildVillas(THREE, { park, rnd, mergeGeometries, glow, orientedRect, lowY: LOWY, coarse, aniso: renderer.capabilities.getMaxAnisotropy() });
   gBuild.add(villas.group);
 
   /* ---------- the mosque (image 2): Najdi mud style, on the footprint drawn in the PDF ---------- */
@@ -552,6 +676,13 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 2.25, MH, 4, 1).rotateY(Math.PI / 4).translate(0, MH / 2, 0),
       glow(new THREE.MeshStandardMaterial({ map: najdi.minaret, emissiveMap: najdi.minaretGlow, emissive: '#ffd59a', roughness: 0.95 }), 1.2));
     const cap = new THREE.Mesh(mergeGeometries([new THREE.BoxGeometry(3.4, 0.5, 3.4).translate(0, MH + 0.25, 0), ...[-1, 1].flatMap((a) => [-1, 0, 1].map((b) => new THREE.ConeGeometry(0.35, 0.7, 4).rotateY(Math.PI / 4).translate(a * 1.5, MH + 0.85, b * 1.2))), ...[-1, 1].flatMap((b) => [0].map(() => new THREE.ConeGeometry(0.35, 0.7, 4).rotateY(Math.PI / 4).translate(0, MH + 0.85, b * 1.5)))]), mud);
+    // desktop: the photographed plaster's relief (CC0, assets/tex) over the painted mud colour, about 2 m a tile
+    if (!coarse) new THREE.TextureLoader().load('assets/tex/plaster_nor.jpg?v=1', (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.repeat.set(2, HM / 2);
+      const t2 = t.clone(); t2.repeat.set(7.5, MH / 2); t2.needsUpdate = true;
+      wallMat.normalMap = t; wallMat.normalScale.set(1.1, 1.1); wallMat.needsUpdate = true;
+      tower.material.normalMap = t2; tower.material.normalScale.set(1.1, 1.1); tower.material.needsUpdate = true;
+    });
     [tower, cap].forEach((m) => { m.position.set(mx, yAt(mx, mz), mz); m.rotation.y = -Math.atan2(mq[1][1] - mq[0][1], mq[1][0] - mq[0][0]); m.castShadow = true; gBuild.add(m); });
   }
 
@@ -633,6 +764,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   };
   // reflections: glass, metal and the bronze facade mirror the sky dome (pre-filtered for roughness)
   const pmrem = new THREE.PMREMGenerator(renderer);
+  const gpuSky = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')) ? createSky(THREE, renderer, { coarse }) : null;
   reflective.push(...villas.reflective);
   reflective.push(carMats.paint, carMats.glass, carMats.rim);
   let lastEl = 0.6;
@@ -640,40 +772,60 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     night = on; lastEl = el;
     const low = THREE.MathUtils.clamp(el / 0.35, 0, 1);
     const sk = on ? 'night' : (low < 0.5 ? 'dusk' : 'day');
-    scene.background = skyOf(sk);
-    const e = envOf(sk);
+    let e;
+    if (gpuSky) {   // painted for this very sun, and lighting every surface from the sky
+      const out = gpuSky.update(sunDir, on);
+      scene.background = out.background; e = out.environment; scene.environment = e;
+    } else { scene.background = skyOf(sk); e = envOf(sk); }
     reflective.forEach((m) => { if (!m.envMap) m.needsUpdate = true; m.envMap = e; m.envMapIntensity = on ? 0.5 : 1; });   // swapping skies needs no new shader
     scene.fog.color.copy(on ? sky.nightFog : sky.duskFog.clone().lerp(sky.dayFog, low));
     renderer.toneMappingExposure = on ? 1.6 : 1.05;
+    post?.setNight(on);
     // daylight as in the photos: strong desert sun, crisp shadows, blue-ish sky fill and warm bounce from the ground
     hemi.color.set(on ? '#93a3cf' : '#dfeaff'); hemi.groundColor.set(on ? '#4d4232' : '#c2ab84');
-    hemi.intensity = on ? 1.5 : 0.7 + 0.25 * low;   // generous sky light: no place in the park left murky
-    sun.color.set(on ? '#9fb4e0' : '#ffc68f').lerp(new THREE.Color(on ? '#9fb4e0' : '#fff3e0'), low);
+    hemi.intensity = on ? (gpuSky ? 0.9 : 1.5) : gpuSky ? 0.22 + 0.12 * low : 0.7 + 0.25 * low;   // with the sky's own light (scene.environment) the fill is mostly the sky's   // generous sky light: no place in the park left murky
+    // the sun warms as it sinks: white at midday, golden in the late afternoon (as in the client's photos at that hour)
+    const warm = on ? 0 : 1 - THREE.MathUtils.smoothstep(el, 0.1, 0.62);
+    sun.color.set(on ? '#9fb4e0' : '#fff3e0').lerp(new THREE.Color('#ff9f55'), warm * 0.85);
     sun.intensity = on ? 0.35 : 0.7 + 2.8 * low;
     // the shadow stays on at night too: switching it off changes every shader, and rebuilding them freezes the page
     sunMoved = true;
     nightMats.forEach(([m, k]) => { m.emissiveIntensity = on ? k : 0; });
     gPools.visible = on;
+    lightMap?.setNight(on);
     courtLight.setNight(on);
     placeSun(); api.dirty();
   }
   let shadowSpan = 0, shadowAt = null, sunMoved = true;
+  const sL = new THREE.Vector3(), sR = new THREE.Vector3(), sU = new THREE.Vector3(), sAt = new THREE.Vector3();
   function placeSun() {
     const t = controls.target, dist = camera.position.distanceTo(t);
-    const span = THREE.MathUtils.clamp(dist * 0.9, 30, 260);
-    // the shadow camera moves in steps (not with every pixel of camera motion): the shadow map is redrawn only when
-    // it actually moves, and texels stay put (no shimmering)
-    const step = Math.max(2, shadowSpan * 0.12 || span * 0.12);
-    const snap = new THREE.Vector3(Math.round(t.x / step) * step, 0, Math.round(t.z / step) * step);
+    // the shadow box comes in fixed sizes (each 1.3× the last) and changes size only well past a step: every resize
+    // re-draws all shadows at a new sharpness, so it must not follow each small change of distance
+    const want = THREE.MathUtils.clamp(dist * 0.9, 30, 260);
     let moved = sunMoved;
-    if (Math.abs(span - shadowSpan) > span * 0.15 || !shadowAt) {
-      Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 1100 });
-      sun.shadow.camera.updateProjectionMatrix(); shadowSpan = span;
-      sun.shadow.bias = -0.0002 - span * 0.000002; moved = true;
+    if (!shadowSpan || want > shadowSpan * 1.1 || want < shadowSpan / 1.5) {
+      const span = Math.min(260, 30 * Math.pow(1.3, Math.max(0, Math.ceil(Math.log(want / 1.1 / 30) / Math.log(1.3)))));
+      if (span !== shadowSpan) {
+        Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 1100 });
+        sun.shadow.camera.updateProjectionMatrix(); shadowSpan = span;
+        sun.shadow.bias = -0.0002 - span * 0.000002; moved = true;
+      }
     }
-    if (!shadowAt || shadowAt.distanceToSquared(snap) > 0.01) { shadowAt = snap; moved = true; }
-    sun.target.position.copy(shadowAt); sun.position.copy(shadowAt).addScaledVector(night ? MOON : sunDir, 500);   // moon high up: short, soft shadows
-    if (moved) renderer.shadowMap.needsUpdate = true;
+    // the box follows the view in steps, and each step is a whole number of shadow-map pixels measured in the sun's own
+    // view: the pixels then land exactly where they were, and shadow edges stay still (any other step makes every
+    // shadow in the picture shimmer each time the box moves)
+    sL.copy(night ? MOON : sunDir).normalize();
+    sR.crossVectors(sun.shadow.camera.up, sL).normalize(); sU.crossVectors(sL, sR);   // the shadow camera's own axes (as lookAt builds them)
+    const texel = 2 * shadowSpan / sun.shadow.mapSize.x, step = texel * Math.round(sun.shadow.mapSize.x * 0.06);
+    const q = (v) => Math.round(v / step) * step;
+    sAt.copy(sR).multiplyScalar(q(t.dot(sR))).addScaledVector(sU, q(t.dot(sU))).addScaledVector(sL, q(t.dot(sL)));
+    if (!shadowAt || shadowAt.distanceToSquared(sAt) > 1e-6) { shadowAt = sAt.clone(); moved = true; }
+    if (moved) {
+      sun.target.position.copy(shadowAt); sun.position.copy(shadowAt).addScaledVector(sL, 500);   // moon high up: short, soft shadows
+      sun.target.updateMatrixWorld();
+      renderer.shadowMap.needsUpdate = true;
+    }
     sunMoved = false;
   }
 
@@ -686,7 +838,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     camera.setViewOffset(w, h, -offset.x, offset.y, w, h); camera.updateProjectionMatrix(); needs = true;
   }
   // a resized canvas is cleared: draw it again in the same task, so a blank (white) frame never shows
-  new ResizeObserver(() => { resize(); renderer.render(scene, camera); }).observe(canvas);
+  new ResizeObserver(() => { resize(); draw(); }).observe(canvas);
   const tween = { t: 1 };
   let flightCount = 0;
   function flyTo(target, position, ms = 1600) {
@@ -703,7 +855,6 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     needs = true;
   }
   const hooks = [], pre = [];
-  let lastT = null;
   // animation: tickers run every frame while motion is on (people, flags, fires…); otherwise render on demand
   const tickers = [];
   let motion = !matchMedia("(prefers-reduced-motion: reduce)").matches, lastNow = 0, tick = 0;
@@ -729,12 +880,15 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     if (!needs) return;
     needs = false;
     const dist = camera.position.distanceTo(controls.target);
-    camera.near = THREE.MathUtils.clamp(dist * 0.008, 0.12, 1.5);   // people a few metres from the drone are never clipped away (client, 2026-11-29) camera.far = Math.max(1600, dist * 6); camera.updateProjectionMatrix();
+    // people a few metres from the drone are never clipped away (client, 2026-11-29). These two lines had slipped into
+    // the comment, so the projection was never updated and the near plane changed only with an odd resize
+    const near = THREE.MathUtils.clamp(dist * 0.008, 0.12, 1.5), far = Math.max(3000, dist * 6);   // 3000 as built (the far desert stays drawn)
+    if (Math.abs(near - camera.near) > camera.near * 0.05 || far !== camera.far) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
     scene.fog.near = Math.max(night ? 90 : 300, dist * (night ? 1.6 : 2.2)); scene.fog.far = scene.fog.near * (night ? 3.5 : 4);
-    if (!lastT || lastT.distanceTo(controls.target) > 0.5 || tween.t < 1) { placeSun(); lastT = controls.target.clone(); }
+    placeSun();   // cheap: it re-draws the shadows only when the box has actually stepped or changed size
     if (pendingDpr) { dpr = pendingDpr; pendingDpr = 0; renderer.setPixelRatio(dpr); resize(); }   // before drawing, never after
     const r0 = performance.now();
-    renderer.render(scene, camera);
+    draw();
     adaptRes(now, performance.now() - r0);
     hooks.forEach((f) => f());
   }
@@ -758,6 +912,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   // build the other look (night, or day) ahead of time — shaders, sky, reflections, night-only meshes — so the first
   // switch is instant. Everything happens in one task and ends on the current look: nothing flashes on screen.
   function warmUp() {
+    lightMap?.patchTree(scene);   // before the compile below: the lamp light goes into every lit material's shader
     const was = night, el = lastEl;
     for (const [on, at] of [[!was, was ? 0.6 : -0.2], [was, el]]) {
       setNight(on, at);
@@ -768,7 +923,7 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
   }
   // a still of the current picture, for cross-fading into the new one
   function snapshot(into) {
-    renderer.render(scene, camera);   // same task as the copy: the drawing buffer is still there
+    draw();   // same task as the copy: the drawing buffer is still there
     into.width = canvas.width; into.height = canvas.height;
     into.getContext('2d').drawImage(canvas, 0, 0);
   }
@@ -780,25 +935,28 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
     const W = Math.round(w * k), H = Math.round(h * k);
     renderer.setPixelRatio(1); renderer.setSize(W, H, false);
     camera.setViewOffset(W, H, -offset.x * k, offset.y * k, W, H); camera.updateProjectionMatrix();
-    renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+    placeSun(); renderer.shadowMap.needsUpdate = true; draw();   // the shadow box where this view is, even without a frame since it moved
     const out = document.createElement('canvas'); out.width = W; out.height = H;
     out.getContext('2d').drawImage(canvas, 0, 0);
-    renderer.setPixelRatio(dpr); resize(); renderer.render(scene, camera);
+    renderer.setPixelRatio(dpr); resize(); draw();
     return out;
   }
 
   const api = {
-    coarse, carMaterials: carMats, photo, warmUp, snapshot, renderNow() { renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); },
+    coarse, carMaterials: carMats, photo, warmUp, snapshot, renderNow() { renderer.shadowMap.needsUpdate = true; draw(); }, post,
     THREE, scene, camera, renderer, controls, layers, measure, salesCenter: sc, park, time, amphi, yAt, lowY: LOWY,
     addTicker(f) { tickers.push(f); return () => tickers.splice(tickers.indexOf(f), 1); },
     tickAll(dt) { time.value += dt; for (const f of tickers) f(dt, time.value); needs = true; },   // for testing: run the animation without frames
     setMotion(on) { motion = on; needs = true; }, motionOn: () => motion,
     // building kit for extra layers (the event): same materials, night switching and instancing as the park
-    kit: { group, std, glow, instances, segBoxes, rnd, mergeGeometries, poolTex, tmp, refreshNight: () => setNight(night, lastEl) },
+    kit: { group, std, glow, instances, segBoxes, rnd, mergeGeometries, poolTex, lightMap, tmp, refreshNight: () => setNight(night, lastEl) },
     dirty() { needs = true; renderer.shadowMap.needsUpdate = true; },
+    // the camera alone moved: draw again, but leave the shadows to placeSun (re-drawing them every frame cost ~7 ms
+    // a frame, which made the tour's frames uneven)
+    redraw() { needs = true; },
     setOffset(x, y) { offset = { x, y }; resize(); },
     flyTo, beforeFrame: (f) => pre.push(f), flights: () => flightCount, stopFly() { tween.t = 1; }, flying: () => tween.t < 1, setSun, setNight, isNight: () => night, onFrame: (f) => hooks.push(f),
-    show(name, on) { if (layers[name]) { layers[name].visible = name === 'pools' ? on && night : on; api.dirty(); } },
+    show(name, on) { if (layers[name]) { layers[name].visible = name === 'pools' ? on && night : on; if (name.startsWith('event-')) lightMap?.show(name, on); api.dirty(); } },
     groundAt(cx, cy) {
       const r = canvas.getBoundingClientRect();
       const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
@@ -813,16 +971,16 @@ export async function createScene(canvas, park, { coarse, onProgress, onStage })
 }
 
 /* ---------- procedural textures (canvas) ---------- */
-function facadeTextures(len, H, seed, face) {
-  // NHC sales center (photos 5 and 6; green, client 2026-11-29): 1.15 m green metal panels, each folded into a shallow pyramid of four triangles that
+function facadeTextures(len, H, seed, face, s = 36) {
+  // NHC sales center (photos 5 and 6; copper-brown as in the photos, client 2026-12-04 — it was green from 29 Nov): 1.15 m metal panels, each folded into a shallow pyramid of four triangles that
   // take the light differently; some triangles pale cream, thick in a sweep across the upper facade, scattered elsewhere;
   // a few perforated ones glow warm at night
-  const P = 1.15, cols = Math.max(1, Math.round(len / P)), rows = Math.max(1, Math.round(H / P)), s = 36;
+  const P = 1.15, cols = Math.max(1, Math.round(len / P)), rows = Math.max(1, Math.round(H / P));
   const W = cols * s, Hp = rows * s;
   const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = Hp; return [c, c.getContext('2d')]; };
-  const [c, x] = mk(), [g, y] = mk(), [nc, nx] = mk();
+  const [c, x] = mk(), [g, y] = mk(), [nc, nx] = mk(), [rc, rx] = mk();   // rx: roughness, facet by facet (anodised panels differ)
   y.fillStyle = '#000'; y.fillRect(0, 0, W, Hp);
-  const copper = ['#1d4a3a', '#245a47', '#2c6852', '#173f31', '#33735b', '#28604c', '#3a7c62'];   // the panels: NHC greens (no longer copper)
+  const copper = ['#7a4528', '#8a5232', '#9c5f3a', '#6d3c22', '#a8693f', '#83502f', '#b27a4c'];   // the panels: copper-brown, as in photos 5 and 6
   const pale = ['#efe6da', '#e4d6c4', '#d9c6ad', '#f4ede3'];
   const r = mulberry(seed), t = 0.45, enc = (vx, vy) => { const l = Math.hypot(vx, vy, 1); return `rgb(${Math.round((vx / l * 0.5 + 0.5) * 255)},${Math.round((vy / l * 0.5 + 0.5) * 255)},${Math.round((1 / l * 0.5 + 0.5) * 255)})`; };
   const facets = [[[0, 0], [1, 0], 0, t], [[1, 0], [1, 1], t, 0], [[1, 1], [0, 1], 0, -t], [[0, 1], [0, 0], -t, 0]];
@@ -836,17 +994,22 @@ function facadeTextures(len, H, seed, face) {
       const base = isPale ? pale[Math.floor(r() * pale.length)] : copper[Math.floor(r() * copper.length)];
       const path = (ctx) => { ctx.beginPath(); ctx.moveTo((i + a0) * s, (j + b0) * s); ctx.lineTo((i + a1) * s, (j + b1) * s); ctx.lineTo((i + 0.5) * s, (j + 0.5) * s); ctx.closePath(); };
       path(x); x.fillStyle = base; x.fill();
-      x.fillStyle = `rgba(${k < 2 ? '230,255,240' : '4,18,10'},${0.06 + r() * 0.06})`; x.fill();   // two facets catch the light
+      x.fillStyle = `rgba(${k < 2 ? '255,236,210' : '22,10,4'},${0.06 + r() * 0.06})`; x.fill();   // two facets catch the light
       path(nx); nx.fillStyle = enc(vx, vy); nx.fill();
+      { const q = Math.round((isPale ? 0.62 : 0.32 + r() * 0.3) * 255); path(rx); rx.fillStyle = `rgb(${q},${q},${q})`; rx.fill(); }
       if (perf && !isPale) { path(y); y.fillStyle = `rgba(255,${170 + Math.floor(r() * 60)},120,${0.25 + r() * 0.3})`; y.fill(); }
     });
-    x.strokeStyle = 'rgba(8,26,18,.8)'; x.lineWidth = 1.6; x.strokeRect(i * s, j * s, s, s);
-    nx.strokeStyle = 'rgb(128,128,255)'; nx.lineWidth = 1.6; nx.strokeRect(i * s, j * s, s, s);
+    x.strokeStyle = 'rgba(34,18,8,.8)'; x.lineWidth = s / 22; x.strokeRect(i * s, j * s, s, s);
+    nx.strokeStyle = 'rgb(128,128,255)'; nx.lineWidth = s / 22; nx.strokeRect(i * s, j * s, s, s);
+    rx.strokeStyle = 'rgb(230,230,230)'; rx.lineWidth = s / 22; rx.strokeRect(i * s, j * s, s, s);   // the joints: dull
   }
+  // fine grain and weathering over the paint: dust settles lower down, so the base reads a little paler and duller
+  for (let k = 0; k < W * Hp / 90; k++) { x.fillStyle = `rgba(${r() < 0.5 ? '255,250,235' : '0,10,5'},${0.03 + r() * 0.05})`; x.fillRect(r() * W, r() * Hp, 1 + r() * 2, 1 + r() * 2); }
+  { const dust = x.createLinearGradient(0, 0, 0, Hp); dust.addColorStop(0, 'rgba(190,170,140,0)'); dust.addColorStop(0.8, 'rgba(190,170,140,0)'); dust.addColorStop(1, 'rgba(190,170,140,0.16)'); x.fillStyle = dust; x.fillRect(0, 0, W, Hp); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
   const glowT = new THREE.CanvasTexture(g); glowT.colorSpace = THREE.SRGBColorSpace;
-  const normal = new THREE.CanvasTexture(nc);
-  return { map, glow: glowT, normal };
+  const normal = new THREE.CanvasTexture(nc), rough = new THREE.CanvasTexture(rc);
+  return { map, glow: glowT, normal, rough };
 }
 // the entrance's glass wall: aluminium mullions every 1.5 m, the floor line, dark glass mirroring the sky above and the
 // lit lobby seen through it below (doors in the middle)

@@ -2,7 +2,7 @@
 // wood soffit, downlights and warm LED edges, a light-wood back wall carrying the NHC logo, living green walls on both
 // sides, a lit wooden counter with products and plants, and a clothing rack on every third booth.
 // Footprint stays the deck's 2 x 2 x 2.5 m. All booths are merged per material (one draw call each).
-export async function makeBoothKit(api, g) {
+export async function makeBoothKit(api, g, title = 'روح الفرسان') {   // the same booth in both events, with that event's name
   const { THREE, kit } = api;
   const { std, glow, mergeGeometries } = kit;
   const logo = new Image();
@@ -34,7 +34,7 @@ export async function makeBoothKit(api, g) {
     x.strokeStyle = '#2c5a41'; x.lineWidth = 4; x.lineCap = 'round';
     x.beginPath(); x.moveTo(w * 0.2, h * 0.293); x.bezierCurveTo(w * 0.4, h * 0.262, w * 0.58, h * 0.302, w * 0.8, h * 0.276); x.stroke();
     x.direction = 'rtl'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#12382a';
-    x.font = '700 80px "IBM Plex Sans Arabic", sans-serif'; x.fillText('روح الفرسان', w / 2, h * 0.355, w * 0.88);
+    x.font = '700 80px "IBM Plex Sans Arabic", sans-serif'; x.fillText(title, w / 2, h * 0.355, w * 0.88);
   });
   // a sprig of five leaflets, cut out with alphaTest
   const leafTex = canvasTex(128, 128, (x) => {

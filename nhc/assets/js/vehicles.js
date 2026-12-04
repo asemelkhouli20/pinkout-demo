@@ -15,8 +15,10 @@ const V2 = (THREE, pts) => {
 };
 
 // extrude a side outline to a width, round its edges, then shape it: narrower toward the roof and at the corners
-function shell(THREE, outline, width, { bevel = 0.09, belt = 9, lean = 0, half = 2.4, nose = 0.1, seg = 10, round = 3 } = {}) {
-  const geo = new THREE.ExtrudeGeometry(V2(THREE, outline), { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelOffset: -bevel * 0.7, bevelSegments: round, curveSegments: seg, steps: 1 });
+function shell(THREE, outline, width, { bevel = 0.09, belt = 9, lean = 0, half = 2.4, nose = 0.1, seg = 10, round = 3, holes = [] } = {}) {
+  const shape = V2(THREE, outline);
+  for (const h of holes) { const path = new THREE.Path(); path.moveTo(...h[0]); for (const q of h.slice(1)) path.lineTo(...q); shape.holes.push(path); }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelOffset: -bevel * 0.7, bevelSegments: round, curveSegments: seg, steps: 1 });
   geo.translate(0, 0, -(width - bevel * 2) / 2);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -180,19 +182,26 @@ export function buildFoodTruck(THREE, { o, it, style, label, sideLabel, material
   // serving body: a rounded shell, two-tone, with a steel waistline
   const bl = L - 1.85, bx = -half + bl / 2, hl = bl / 2;
   const rounded = (x0, x1, y0, y1, r) => [[x0 + r, y0], [x1 - r, y0], [x1, y0, x1, y0 + r], [x1, y1 - r], [x1, y1, x1 - r, y1], [x0 + r, y1], [x0, y1, x0, y1 - r], [x0, y0 + r], [x0, y0, x0 + r, y0]];
-  put(shell(THREE, rounded(bx - hl, bx + hl, 0.6, H, 0.28), W, { bevel: 0.07, half: 99, nose: 0 }), body);
+  // the serving hatch is a real opening (client: a seller in every stand, serving): cut through the body, closed on the
+  // road side by a panel, with the lit back wall and the shelves inside, so the vendor is seen behind the counter
+  const zf = -front, hw = bl * 0.66, hx = bx + 0.14, y0 = 1.38, hh = 1.02;
+  put(shell(THREE, rounded(bx - hl, bx + hl, 0.6, H, 0.28), W, { bevel: 0.07, half: 99, nose: 0, holes: [[[hx - hw / 2, y0], [hx + hw / 2, y0], [hx + hw / 2, y0 + hh], [hx - hw / 2, y0 + hh]]] }), body);
+  put(box(hw + 0.14, hh + 0.14, 0.03, hx, y0 - 0.07, front + 0.01), body);
   for (const s of [-1, 1]) {
     put(box(bl - 0.3, 0.42, 0.03, bx, 0.7, s * (front + 0.016)), cream, false);
     put(box(bl - 0.2, 0.05, 0.035, bx, 1.16, s * (front + 0.02)), steel, false);
   }
   // serving hatch on local -z: framed opening, warm interior, shelves, counter, striped awning with a scalloped edge
-  const zf = -front, hw = bl * 0.66, hx = bx + 0.14, y0 = 1.38, hh = 1.02;
-  put(box(hw + 0.16, hh + 0.16, 0.03, hx, y0 - 0.08, zf - 0.016), steel, false);
-  put(box(hw, hh, 0.02, hx, y0, zf - 0.045), inside, false);
-  for (const y of [y0 + 0.62, y0 + 0.82]) put(box(hw - 0.16, 0.025, 0.04, hx, y, zf - 0.078), wood, false);
+  // a steel frame round the opening, the lit back wall at the far side, shelves of cups on it
+  for (const s of [-1, 1]) {
+    put(box(0.06, hh + 0.16, 0.05, hx + s * (hw / 2 + 0.03), y0 - 0.08, zf - 0.01), steel, false);
+    put(box(hw + 0.18, 0.06, 0.05, hx, s < 0 ? y0 - 0.08 : y0 + hh + 0.02, zf - 0.01), steel, false);
+  }
+  put(box(hw, hh, 0.02, hx, y0, front - 0.1), inside, false);
+  for (const y of [y0 + 0.62, y0 + 0.82]) put(box(hw - 0.16, 0.025, 0.2, hx, y, front - 0.21), wood, false);
   for (let i = 0; i < 9; i++) {
     const x = hx - hw / 2 + 0.22 + i * (hw - 0.44) / 8, high = i % 2 ? y0 + 0.645 : y0 + 0.845;
-    put(new THREE.CylinderGeometry(0.045, 0.05, 0.12 + (i % 3) * 0.02, 10).translate(x, high + 0.07, zf - 0.082), i % 3 ? cream : accent, false);
+    put(new THREE.CylinderGeometry(0.045, 0.05, 0.12 + (i % 3) * 0.02, 10).translate(x, high + 0.07, front - 0.2), i % 3 ? cream : accent, false);
   }
   put(box(hw + 0.26, 0.07, 0.42, hx, y0 - 0.1, zf - 0.27), wood);
   put(box(0.34, 0.24, 0.24, hx + hw / 2 - 0.34, y0 - 0.03, zf - 0.26), steel);

@@ -7,7 +7,7 @@
 
 const CAP = 0.06;   // the seat stone stands this much above its step
 
-export function buildTheatre({ THREE, g, pools: night, poolTex, amphi, lowY, std, glow, mergeGeometries, rnd, yAt, aniso = 4 }) {
+export function buildTheatre({ THREE, g, pools: night, poolTex, lightMap, amphi, lowY, std, glow, mergeGeometries, rnd, yAt, aniso = 4 }) {
   const { cx, cz, rings } = amphi;
   const at = (r, a, y) => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
   const mesh = (positions, uvs, index) => {
@@ -122,7 +122,8 @@ export function buildTheatre({ THREE, g, pools: night, poolTex, amphi, lowY, std
   const poles = new THREE.InstancedMesh(pole, std('#3a3f44', { metalness: 0.5, roughness: 0.5 }), posts.length), heads = new THREE.InstancedMesh(head, glow(std('#e8e4da', { emissive: '#fff0d4' }), 3.5), posts.length);
   posts.forEach(([x, z, a], i) => { dummy.position.set(x, yAt(x, z), z); dummy.rotation.set(0, -a, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); poles.setMatrixAt(i, dummy.matrix); heads.setMatrixAt(i, dummy.matrix); });
   poles.castShadow = true; g.add(poles, heads);
-  if (night && poolTex) {      // the light each lamp throws on the walk and over the wall onto the seats
+  if (lightMap) lightMap.add('park', posts.map(([x, z, a]) => [x - Math.cos(a) * 0.4, z - Math.sin(a) * 0.4, 5]), '#cdb084', 0.34);
+  else if (night && poolTex) {      // the light each lamp throws on the walk and over the wall onto the seats
     const spot = new THREE.MeshBasicMaterial({ map: poolTex, color: '#cdb084', transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false });
     for (const [x, z, a] of posts) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), spot);

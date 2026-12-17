@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>عدسة درايف: محاكاة البوكس الصغير</title>
+<meta name="description" content="محاكاة ثلاثية الأبعاد لبوكس عدسة درايف: شارع مصغّر حقيقي يتحرك على سير بثلاثة مشاهد ليلية.">
+<meta name="theme-color" content="#0e1f19">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%234a2c1d'/%3E%3Ccircle cx='10' cy='16' r='5.5' fill='none' stroke='%23d9b36c' stroke-width='2.4'/%3E%3Ccircle cx='22' cy='16' r='5.5' fill='%23fff1d6' stroke='%23d9b36c' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/alexandria-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=e806c721">
+</head>
+<body>
+<main>
+  <section id="stage" aria-label="المجسّم ثلاثي الأبعاد">
+    <canvas id="view" role="img" aria-label="بوكس خشبي صغير على طاولة داخل محل نظارات، وفيه شارع مصغّر بسيارات مضيئة وعدستان أمام الزجاج"></canvas>
+    <div id="tags" aria-hidden="true"></div>
+    <div id="explode-bar" hidden>
+      <div class="stops" role="group" aria-label="مراحل التفكيك">
+        <button type="button" data-stop="0">مجمّع</button>
+        <button type="button" data-stop="1">الصندوق</button>
+        <button type="button" data-stop="2">الآلية</button>
+      </div>
+      <input id="explode-range" type="range" min="0" max="1000" value="0" aria-label="مقدار التفكيك">
+    </div>
+    <p id="status" role="status">يجري تجهيز المجسّم…</p>
+  </section>
+
+  <div id="panel">
+    <header>
+      <h1>عدسة درايف</h1>
+      <p>بوكس صغير للفروع، فيه شارع مصغّر حقيقي يتحرك على سير، ليجرّب العميل العدسة على أضواء الليل. <a href="index.html">شاهد صفحة المنتج</a></p>
+    </header>
+
+    <fieldset class="scenes">
+      <legend>المشهد</legend>
+      <label><input type="radio" name="scene" value="cars"><span>أضواء السيارات</span></label>
+      <label><input type="radio" name="scene" value="rain"><span>المطر وانعكاس الطريق</span></label>
+      <label><input type="radio" name="scene" value="city"><span>المباني والشارع والإشارات</span></label>
+      <p id="scene-note" aria-live="polite"></p>
+    </fieldset>
+
+    <section aria-labelledby="views-h">
+      <h2 id="views-h">زاوية النظر</h2>
+      <div class="views">
+        <button type="button" data-view="shop"><svg viewBox="0 0 40 32"><path d="M3 22h34M7 22v8M33 22v8M14 22v-9.500h8l2.500 6V22z"/><circle cx="31" cy="7" r="2.200"/><path d="M28 22l1-10h4l1 10"/></svg>في الفرع</button>
+        <button type="button" data-view="eye"><svg viewBox="0 0 40 32"><circle cx="12.500" cy="16" r="7.500"/><circle cx="27.500" cy="16" r="7.500"/><path d="M12.500 4h15M20 4v12"/></svg>عين العميل</button>
+        <button type="button" data-view="front"><svg viewBox="0 0 40 32"><path d="M8 2h24v28H8zM8 6h24M8 20.500h24"/></svg>من الأمام</button>
+        <button type="button" data-view="side"><svg viewBox="0 0 40 32"><path d="M7.500 30V19.500l5.900-15.700L14.500 2h18v28z"/></svg>من الجانب</button>
+        <button type="button" data-view="top"><svg viewBox="0 0 40 32"><path d="M7 3h26v26H7zM7 21.700h26M7 29h26"/></svg>من الأعلى</button>
+      </div>
+      <div id="eye-tools" hidden>
+        <fieldset class="chips pick">
+          <legend>العدسة أمام السيارة المقابلة</legend>
+          <label><input type="radio" name="lens" value="0" checked><span>عدسة عادية</span></label>
+          <label><input type="radio" name="lens" value="1"><span>عدسة درايف</span></label>
+        </fieldset>
+        <fieldset class="chips">
+          <legend>طول العميل</legend>
+          <label><input type="radio" name="viewer" value="h150"><span><bdi>150</bdi> سم</span></label>
+          <label><input type="radio" name="viewer" value="h170"><span><bdi>170</bdi> سم</span></label>
+          <label><input type="radio" name="viewer" value="h185"><span><bdi>185</bdi> سم</span></label>
+          <label><input type="radio" name="viewer" value="chair"><span>كرسي متحرك</span></label>
+        </fieldset>
+        <p class="small">فرق الوهج بين العدستين هنا توضيحي، حتى تصل بيانات العدسة من المورد.</p>
+      </div>
+    </section>
+
+    <section id="lab" aria-labelledby="lab-h">
+      <h2 id="lab-h">إضاءة المحل</h2>
+      <label class="range" for="lux"><span>الضوء عند البوكس</span><output id="lux-out" for="lux"></output></label>
+      <input id="lux" type="range" min="0" max="100" value="0">
+      <div class="ends" aria-hidden="true"><span>ليل</span><span>نهار قرب الواجهة</span></div>
+      <fieldset class="chips">
+        <legend>الواجهة الزجاجية للمحل</legend>
+        <label><input type="radio" name="facade" value="side"><span>بجانب البوكس</span></label>
+        <label><input type="radio" name="facade" value="ahead"><span>مقابله، خلف العميل</span></label>
+      </fieldset>
+      <div class="result" role="status">
+        <p id="verdict"></p>
+        <p id="cause"></p>
+        <p id="max"></p>
+      </div>
+      <dl>
+        <div><dt>سطوع الطريق من مصابيحه</dt><dd><bdi id="v-scene"></bdi> شمعة/م²</dd></div>
+        <div><dt>ضوء المحل الداخل إليه</dt><dd><bdi id="v-inside"></bdi> شمعة/م²</dd></div>
+        <div><dt>انعكاس الزجاج</dt><dd><bdi id="v-glass"></bdi> شمعة/م²</dd></div>
+      </dl>
+      <div class="switches">
+        <label><span>زجاج مضاد للانعكاس</span><input type="checkbox" role="switch" data-lab="coated"></label>
+        <label><span>زجاج غائر ومائل داخل البوكس</span><input type="checkbox" role="switch" data-lab="recessed"></label>
+        <label><span>مصابيح تقوى مع ضوء المحل</span><input type="checkbox" role="switch" data-lab="auto"></label>
+      </div>
+      <p class="small">تقدير محسوب من هندسة البوكس، ولا يشمل شمسًا مباشرة على البوكس. يُستبدل بقياس حقيقي من الفرع ومن نموذج أولي.</p>
+    </section>
+
+    <section>
+      <button type="button" id="explode">فكّك الجهاز قطعة قطعة</button>
+      <button type="button" id="open-brief">جهّز ملخص فرع للطباعة</button>
+      <div id="explode-list" hidden><ol class="legend"></ol><ol class="legend" hidden></ol></div>
+    </section>
+
+    <section>
+      <label class="range" for="speed"><span>سرعة السير</span><output id="speed-out" for="speed"></output></label>
+      <input id="speed" type="range" min="0" max="100" step="5" value="60">
+    </section>
+
+    <fieldset class="switches">
+      <legend>إظهار</legend>
+      <label><span>المقاسات</span><input type="checkbox" role="switch" data-show="dims"></label>
+      <label><span>المقطع الداخلي</span><input type="checkbox" role="switch" data-show="cut"></label>
+      <ol id="legend" class="legend" hidden>
+        <li>سيران متعاكسان، والسيارات ثابتة فوقهما</li>
+        <li>المحرك والتروس</li>
+        <li>بكرة غشاء المطر اللامع</li>
+        <li>الطاقة والتحكم على صينية تخرج من الخلف</li>
+        <li>زجاج مضاد للانعكاس مائل 12 درجة</li>
+        <li>سكة العدستين، ترتفع وتنخفض على عمودين جانبيين</li>
+        <li>صينية سوداء تمتص انعكاس الزجاج</li>
+        <li>لوح خطوط المطر خلف الزجاج</li>
+        <li>حساس يقيس ضوء المحل ويضبط قوة المصابيح</li>
+        <li class="key"><i class="see"></i>خط نظر العميل <i class="bounce"></i>اتجاه انعكاس الزجاج</li>
+      </ol>
+      <label><span>الهيكل الميكانيكي وحده</span><input type="checkbox" role="switch" data-show="mech"></label>
+      <ol id="mech-legend" class="legend" hidden>
+        <li>سيرا الطريق، وبينهما الجزيرة التي تحمل السيارات</li>
+        <li>بكرات على محامل كروية</li>
+        <li>ترسان يعكسان الاتجاه، واللوح هنا شفاف لتراهما</li>
+        <li>محرك واحد يدير السيرين بالسرعة نفسها</li>
+        <li>شدّاد السير، يُضبط من الخلف</li>
+        <li>بكرة غشاء المطر بنابض إرجاع</li>
+        <li>محرك صغير يسحب الغشاء بخيوط</li>
+        <li>مزود الطاقة 12 فولت</li>
+        <li>لوحة التحكم بالمحركات والإضاءة</li>
+        <li>صينية تخرج بالآلية كاملة بعد رفع لوحي المدينة</li>
+      </ol>
+      <label><span>رفع البوكس <bdi>20</bdi> سم</span><input type="checkbox" role="switch" data-show="lift" aria-describedby="lift-note"></label>
+      <p id="lift-note" class="small lift">يقرّب منظر الواقف من عين السائق، لكنه يحجب الطريق عن مستخدم الكرسي المتحرك.</p>
+      <label><span>شخص طوله <bdi>170</bdi> سم</span><input type="checkbox" role="switch" data-show="figure"></label>
+      <label><span>حجم التصميم الكامل للمقارنة</span><input type="checkbox" role="switch" data-show="ghost"></label>
+    </fieldset>
+
+    <section aria-labelledby="spec-h">
+      <h2 id="spec-h">المقاس</h2>
+      <dl>
+        <div><dt>العرض والعمق والارتفاع</dt><dd><bdi>450 × 450 × 500</bdi> مم</dd></div>
+        <div><dt>مساحة الطاولة</dt><dd><bdi>0.20</bdi> م²</dd></div>
+        <div><dt>التصميم الكامل للمقارنة</dt><dd><bdi>2.04</bdi> م²</dd></div>
+        <div><dt>مقياس الشارع</dt><dd dir="ltr">1:87</dd></div>
+        <div><dt>قطر كل عدسة</dt><dd><bdi>65</bdi> مم</dd></div>
+      </dl>
+    </section>
+  </div>
+</main>
+<div id="brief" hidden>
+  <form id="brief-form" autocomplete="off">
+    <button type="button" id="close-brief">ارجع إلى المجسّم</button>
+    <h1 id="brief-h" tabindex="-1">ملخص الفرع</h1>
+    <p>اكتب قياسات الفرع فتتحدث الصفحة. اترك ما لم تقسه فارغًا ليُكتب باليد.</p>
+    <label>اسم الفرع<input name="name" type="text" dir="auto" maxlength="60"></label>
+    <div class="pair">
+      <label>ارتفاع الطاولة، سم<input name="height" type="number" inputmode="numeric" min="40" max="140" dir="ltr"></label>
+      <label>عمق الطاولة، سم<input name="depth" type="number" inputmode="numeric" min="20" max="200" dir="ltr"></label>
+    </div>
+    <label>العرض الفارغ على الطاولة، سم<input name="width" type="number" inputmode="numeric" min="20" max="600" dir="ltr"></label>
+    <div class="pair">
+      <label>الضوء ظهرًا، لوكس<input name="noon" type="number" inputmode="numeric" min="1" max="100000" dir="ltr"></label>
+      <label>الضوء ليلًا، لوكس<input name="night" type="number" inputmode="numeric" min="1" max="100000" dir="ltr"></label>
+    </div>
+    <p class="small">قس الضوء بجهاز لوكس موضوع مكان البوكس، ووجهه نحو العميل.</p>
+    <fieldset class="chips">
+      <legend>الواجهة الزجاجية للمحل</legend>
+      <label><input type="radio" name="place" value="side"><span>بجانب البوكس</span></label>
+      <label><input type="radio" name="place" value="ahead"><span>مقابله، خلف العميل</span></label>
+    </fieldset>
+    <button type="button" id="print">اطبع الملخص</button>
+  </form>
+  <article id="sheet" aria-label="صفحة الملخص">
+    <header>
+      <div><h2>ملخص الفرع</h2><p>بوكس عدسة درايف</p></div>
+      <dl><div><dt>الفرع</dt><dd id="s-name"></dd></div><div><dt>التاريخ</dt><dd id="s-date"></dd></div></dl>
+    </header>
+    <div class="verdict" role="status"><strong id="s-verdict"></strong><span id="s-why"></span></div>
+    <div class="pics">
+      <figure><img id="s-shop" alt="البوكس على طاولة داخل محل نظارات"><figcaption>البوكس في المحل</figcaption></figure>
+      <figure><img id="s-eye" alt="الشارع المصغّر كما يراه العميل من خلال العدستين"><figcaption id="s-eye-note"></figcaption></figure>
+      <figure><div id="s-draw"></div><figcaption>مقطع جانبي بالمقاسات</figcaption></figure>
+    </div>
+    <table class="main">
+      <thead><tr><th scope="col">البند</th><th scope="col">المطلوب</th><th scope="col">في هذا الفرع</th><th scope="col">النتيجة</th></tr></thead>
+      <tbody id="s-rows"></tbody>
+    </table>
+    <div class="cols">
+      <section><h3 id="s-who-h"></h3><table><tbody id="s-who"></tbody></table></section>
+      <section><h3>الجهاز</h3>
+        <dl>
+          <div><dt>المقاس</dt><dd>عرض <bdi>45</bdi>، عمق <bdi>45</bdi>، ارتفاع <bdi>50</bdi> سم</dd></div>
+          <div><dt>الكهرباء</dt><dd>مخرج واحد، أقل من <bdi>50</bdi> واط</dd></div>
+          <div><dt>سطوع الطريق، شمعة/م²</dt><dd id="s-lamps"></dd></div>
+          <div><dt>الوزن</dt><dd>بعد النموذج الأولي</dd></div>
+        </dl>
+      </section>
+    </div>
+    <div class="cols">
+      <section><h3>قبل التركيب</h3>
+        <ul class="checks">
+          <li>لا تصل شمس مباشرة إلى البوكس في أي وقت</li>
+          <li>مخرج كهرباء خلف الطاولة أو بجانبها</li>
+          <li>الطاولة ثابتة ومستوية</li>
+          <li><span>فراغ <bdi>120</bdi> سم أمام الطاولة لكرسي متحرك</span></li>
+        </ul>
+      </section>
+      <section><h3>ملاحظات</h3><div class="lines" aria-hidden="true"><i></i><i></i><i></i></div></section>
+    </div>
+    <footer>النتائج تقدير من المحاكاة، وتُراجع على نموذج أولي. سطوع المصابيح يضبطه حساس الضوء تلقائيًا.</footer>
+  </article>
+</div>
+<noscript><p>تحتاج المحاكاة إلى تفعيل JavaScript.</p></noscript>
+<script src="app.js?v=1b864c4b" defer></script>
+</body>
+</html>
